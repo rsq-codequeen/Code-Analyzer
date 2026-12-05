@@ -1,0 +1,53 @@
+{
+  "name": "target_script.py",
+  "hasError": false,
+  "issue": null,
+  "codeSnippet": "ItemPrice = 250\nQuantity = 3\ntotal_cost = itemprice * Quantity\n\ndef process_order(order, user, flag):\n    ...",
+  "children": [
+    {
+      "name": "Var: ItemPrice",
+      "hasError": false,
+      "issue": null,
+      "codeSnippet": "ItemPrice = 250",
+      "children": [
+        {
+          "name": "Use: itemprice (Line 3)",
+          "hasError": true,
+          "issue": "Case mismatch with ItemPrice",
+          "codeSnippet": "total_cost = itemprice * Quantity\n# Expected 'ItemPrice' (case mismatch)",
+          "children": []
+        }
+      ]
+    },
+    {
+      "name": "fn: total_scores()",
+      "hasError": true,
+      "issue": "Manual sum loop -> use sum()",
+      "codeSnippet": "def total_scores(scores):\n    running = 0\n    for s in scores:\n        running = running + s\n    return running",
+      "children": [
+        {
+          "name": "for s in scores (Line 3)",
+          "hasError": true,
+          "issue": "Replace loop with sum(scores)",
+          "codeSnippet": "    running = 0\n    for s in scores:\n        running = running + s",
+          "children": []
+        }
+      ]
+    },
+    {
+      "name": "fn: process_order()",
+      "hasError": true,
+      "issue": "Deep nesting smell (depth 5)",
+      "codeSnippet": "def process_order(order, user, flag):\n    if order:\n        if user.get(\"active\"):\n            if flag:\n                for item in order.get(\"items\", []):\n                    if item.get(\"valid\"):\n                        print(item.get(\"name\"))",
+      "children": [
+        {
+          "name": "if item.get('valid')",
+          "hasError": true,
+          "issue": "Excessive nesting depth",
+          "codeSnippet": "                for item in order.get(\"items\", []):\n                    if item.get(\"valid\"):\n                        print(item.get(\"name\"))",
+          "children": []
+        }
+      ]
+    }
+  ]
+}
