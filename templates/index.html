@@ -7,12 +7,31 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
-    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Press+Start+2P&display=swap"
     rel="stylesheet"
   />
   <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}" />
 </head>
 <body class="ide-body">
+  <!-- Opening Curtain -->
+  <div id="intro-curtain" role="dialog" aria-label="Welcome screen">
+    <canvas id="syntax-rain"></canvas>
+
+    <div class="curtain-center">
+      <div class="kaomoji-face" aria-hidden="true">
+        <span class="kaomoji-brace">{</span>
+        <span class="kaomoji-eye">^</span>
+        <span class="kaomoji-mouth">_</span>
+        <span class="kaomoji-eye">^</span>
+        <span class="kaomoji-brace">}</span>
+      </div>
+
+      <p class="pixel-greeting">Hello, Welcome to Code Advisor</p>
+    </div>
+
+    <button class="curtain-skip-btn" id="skip-curtain" type="button">Skip intro</button>
+  </div>
+
   <header class="topbar">
     <div class="brand">
       <span class="brand-dot"></span>
@@ -25,7 +44,7 @@
     <!-- Left Sidebar: Explorer & Quick Checks -->
     <aside class="sidebar">
       <div class="sidebar-section">
-        <div class="section-label">EXPLORER</div>
+        <div class="section-label">Uploaded Files</div>
         <div id="file-list"></div>
       </div>
 
@@ -39,11 +58,8 @@
       </div>
 
       <div class="sidebar-footer">
-        <button id="create-file-btn" type="button" class="btn-secondary sidebar-btn">
-          + Create New File
-        </button>
         <button id="upload-file-btn" type="button" class="btn-secondary sidebar-btn">
-          Upload File
+          + Upload File
         </button>
         <input
           id="file-upload-input"
@@ -70,8 +86,17 @@
         <div class="editor-actions">
           <span id="file-save-status" class="save-status saved">Saved</span>
           <button id="save-file-btn" type="button" class="btn-secondary">Save</button>
+          <button id="export-report-btn" type="button" class="btn-secondary">Export Report</button>
           <button id="analyze-btn" type="button" class="btn-primary">Run Analysis</button>
         </div>
+      </div>
+
+      <div id="code-summary-bar" class="summary-bar">
+        <span>Functions: <strong id="sum-functions">0</strong></span>
+        <span>Variables: <strong id="sum-variables">0</strong></span>
+        <span>Loops: <strong id="sum-loops">0</strong></span>
+        <span>Max Nesting: <strong id="sum-nesting">0</strong></span>
+        <span>Issues: <strong id="sum-issues">0</strong></span>
       </div>
 
       <!-- Original Code Editor with Node-Click Highlight Backdrop -->
@@ -92,28 +117,33 @@
       <div id="corrected-view" class="corrected-frame" hidden>
         <div class="corrected-banner">
           <span>Safe auto-fixes applied (clear case mismatches &amp; simple loops). Complex structural changes stay as suggestions.</span>
-          <button
-            id="copy-preview-code-btn"
-            type="button"
-            class="btn-secondary icon-btn"
-            aria-label="Copy corrected code"
-            title="Copy corrected code"
-          >
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
+          <div class="editor-actions">
+            <button id="apply-corrected-btn" type="button" class="btn-secondary">
+              Apply to Editor
+            </button>
+            <button
+              id="copy-preview-code-btn"
+              type="button"
+              class="btn-secondary icon-btn"
+              aria-label="Copy corrected code"
+              title="Copy corrected code"
             >
-              <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-            </svg>
-          </button>
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
+            </button>
+          </div>
         </div>
         <pre id="corrected-code" class="corrected-code"><code>Run Analysis to generate corrected code preview.</code></pre>
         <ul id="applied-fixes-list" class="applied-fixes-list"></ul>
@@ -169,14 +199,126 @@
           </div>
         </div>
         <div class="chart-box">
-          <div class="chart-title">Search Cost Progression</div>
-          <img id="cost-chart" alt="Search Cost Progression Chart" style="display: none;" />
-          <div id="cost-placeholder" class="chart-placeholder">Cost plot renders here after analysis.</div>
+          <div class="chart-title">Analysis Overview</div>
+          <img id="risk-chart" alt="Analysis Overview Chart" style="display: none;" />
+          <div id="risk-placeholder" class="chart-placeholder">Analysis plot renders here after analysis.</div>
+        </div>
+        <div class="chart-box">
+          <div class="chart-title">Code Counts and Nesting</div>
+          <img id="cost-chart" alt="Code Counts and Nesting" style="display: none;" />
+          <div id="cost-placeholder" class="chart-placeholder">Counting plot renders here after analysis.</div>
         </div>
       </div>
     </section>
   </main>
 
+  <script>
+    (() => {
+      const curtain = document.getElementById("intro-curtain");
+      const skipBtn = document.getElementById("skip-curtain");
+      const canvas = document.getElementById("syntax-rain");
+      if (!curtain || !canvas) return;
+
+      const ctx = canvas.getContext("2d");
+      const tokens = [";", "int", "var", "const", "def", "if", "{}", "()", "=>", "return", "0", "1"];
+      let drops = [];
+      let animFrameId = null;
+      let curtainTimer = null;
+
+      function resizeRain() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+        const colWidth = 48;
+        const cols = Math.max(1, Math.floor(canvas.width / colWidth));
+
+        drops = Array.from({ length: cols }, (_, i) => ({
+          x: i * colWidth + colWidth / 2,
+          y: Math.random() * canvas.height,
+          speed: 1.2 + Math.random() * 1.7,
+          token: tokens[Math.floor(Math.random() * tokens.length)],
+          size: 13 + Math.floor(Math.random() * 4)
+        }));
+      }
+
+      function isInsideSafeCenter(x, y) {
+        const centerBox = document.querySelector(".curtain-center");
+        if (!centerBox) return false;
+        const rect = centerBox.getBoundingClientRect();
+        const padX = 36;
+        const padY = 28;
+        return (
+          x >= rect.left - padX &&
+          x <= rect.right + padX &&
+          y >= rect.top - padY &&
+          y <= rect.bottom + padY
+        );
+      }
+
+      function drawRain() {
+        if (!ctx) return;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        const rainColor =
+          getComputedStyle(document.documentElement)
+            .getPropertyValue("--curtain-rain")
+            .trim() || "rgba(20, 184, 166, 0.22)";
+
+        for (const drop of drops) {
+          drop.y += drop.speed;
+
+          if (drop.y > canvas.height + 24) {
+            drop.y = -20;
+            drop.token = tokens[Math.floor(Math.random() * tokens.length)];
+            drop.speed = 1.2 + Math.random() * 1.7;
+          }
+
+          if (!isInsideSafeCenter(drop.x, drop.y)) {
+            ctx.font = `600 ${drop.size}px "JetBrains Mono", "Consolas", monospace`;
+            ctx.fillStyle = rainColor;
+            ctx.textAlign = "center";
+            ctx.fillText(drop.token, drop.x, drop.y);
+          }
+        }
+
+        animFrameId = requestAnimationFrame(drawRain);
+      }
+
+      function closeCurtain() {
+        curtain.classList.add("hidden");
+        if (animFrameId) {
+          cancelAnimationFrame(animFrameId);
+          animFrameId = null;
+        }
+      }
+
+      function startCurtain() {
+        curtain.classList.remove("hidden");
+        resizeRain();
+
+        const eyes = curtain.querySelectorAll(".kaomoji-eye");
+        const greeting = curtain.querySelector(".pixel-greeting");
+
+        [...eyes, greeting].forEach((el) => {
+          if (!el) return;
+          el.style.animation = "none";
+          void el.offsetHeight;
+          el.style.animation = "";
+        });
+
+        if (animFrameId) cancelAnimationFrame(animFrameId);
+        drawRain();
+
+        clearTimeout(curtainTimer);
+        curtainTimer = setTimeout(closeCurtain, 4000);
+      }
+
+      window.addEventListener("resize", resizeRain);
+      if (skipBtn) skipBtn.addEventListener("click", closeCurtain);
+
+      window.replayCodeAdvisorCurtain = startCurtain;
+      startCurtain();
+    })();
+  </script>
   <script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>
 </html>
