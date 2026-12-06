@@ -74,9 +74,6 @@
     <section class="editor-column">
       <div class="editor-tabs">
         <div class="editor-view-tabs" role="tablist">
-          <button type="button" class="view-tab active" data-view="original">
-            target_script.py
-          </button>
           <button type="button" class="view-tab" data-view="corrected">
             corrected_preview.py
             <span id="autofix-count" class="badge-count">0 fixes</span>
@@ -204,7 +201,7 @@
           <div id="risk-placeholder" class="chart-placeholder">Analysis plot renders here after analysis.</div>
         </div>
         <div class="chart-box">
-          <div class="chart-title">Code Counts and Nesting</div>
+          <div class="chart-title"> Code Metrics </div>
           <img id="cost-chart" alt="Code Counts and Nesting" style="display: none;" />
           <div id="cost-placeholder" class="chart-placeholder">Counting plot renders here after analysis.</div>
         </div>
@@ -319,6 +316,7 @@
       startCurtain();
     })();
   </script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
   <script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>
 </html>
