@@ -1158,38 +1158,317 @@ if (exportReportBtn) {
     const fixes = latestAnalysisData?.applied_fixes || [];
     const steps = latestAnalysisData?.search?.steps || [];
 
-    const mdLines = [
-      `# RefactorIDE Report — ${currentFileName}`,
-      "",
-      "## Summary",
-      `- Functions: ${s.functions ?? 0}`,
-      `- Variables: ${s.variables ?? 0}`,
-      `- Loops: ${s.loops ?? 0}`,
-      `- Max Nesting: ${s.max_nesting ?? 0}`,
-      `- Total Issues: ${s.total_issues ?? 0}`,
-      "",
-      "## Applied Safe Fixes",
-      ...(fixes.length ? fixes.map((f) => `- ${f}`) : ["- None"]),
-      "",
-      "## Findings & Suggestions",
-      ...(allFindings.length
-        ? allFindings.map((item) => `- [${item.category}] Line ${item.line ?? "?"}: ${item.title} — ${item.detail}`)
-        : ["- None"]),
-      "",
-      `## Refactoring Plan (${latestAnalysisData?.search?.algorithm || "A* Search"})`,
-      ...(steps.length
-        ? steps.map((st, i) => `${i + 1}. **${st.target}** — ${st.action} (cost: ${st.cost})`)
-        : ["- No steps"]),
-      "",
-    ];
+    const jsPDFConstructor = window.jspdf?.jsPDF;
+    if (!jsPDFConstructor) {
+      alert("PDF library failed to load. Please check your internet connection.");
+      return;
+    }
 
-    const blob = new Blob([mdLines.join("\n")], { type: "text/markdown;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${currentFileName.replace(/\.[^.]+$/, "")}_refactor_report.md`;
-    a.click();
-    URL.revokeObjectURL(url);
+    const doc = new jsPDFConstructor({ unit: "pt", format: "a4" });
+    const pageWidth = doc.internal.pageSize.getWidth();
+    const pageHeight = doc.internal.pageSize.getHeight();
+    const margin = 44;
+    const maxWidth = pageWidth - margin * 2;
+    let y = 48;
+
+    function ensureSpace(neededHeight = 20) {
+      if (y + neededHeight > pageHeight - margin) {
+        doc.addPage();
+        y = 48;
+      }
+    }
+
+    function addSectionHeading(title, extraTopGap = 6) {
+      ensureSpace(26 + extraTopGap);
+      y += extraTopGap;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(13);
+      doc.setTextColor(30, 41, 59);
+      doc.text(title, margin, y);
+      y += 5;
+      doc.setDrawColor(203, 213, 225);
+      doc.line(margin, y, pageWidth - margin, y);
+      y += 14;
+    }
+
+    function addWrappedLines(lines, fontSize = 10, indent = 0, isBold = false) {
+      doc.setFont("helvetica", isBold ? "bold" : "normal");
+      doc.setFontSize(fontSize);
+      doc.setTextColor(51, 65, 85);
+
+      for (const rawLine of lines) {
+        const wrapped = doc.splitTextToSize(String(rawLine), maxWidth - indent);
+        for (const wLine of wrapped) {
+          ensureSpace(fontSize * 1.4);
+          doc.text(wLine, margin + indent, y);
+          y += fontSize * 1.4;
+        }
+      }
+    }
+
+    function getCenteredDarkChartDataUrl(canvasEl, shiftLeftRatio = 0.15) {
+      if (!canvasEl || canvasEl.width === 0 || canvasEl.height === 0) return null;
+      if (canvasEl.style.display === "none") return null;
+
+      const exportCanvas = document.createElement("canvas");
+      exportCanvas.width = canvasEl.width;
+      exportCanvas.height = canvasEl.height;
+
+      const ectx = exportCanvas.getContext("2d");
+      if (!ectx) return canvasEl.toDataURL("image/png", 1.0);
+
+      ectx.fillStyle = "#161b22";
+      ectx.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
+
+      const offsetX = Math.round(exportCanvas.width * shiftLeftRatio);
+      ectx.drawImage(canvasEl, offsetX, 0);
+
+      return exportCanvas.toDataURL("image/png", 1.0);
+    }
+
+    function addCanvasChartToPdf(canvasEl, label, shiftLeftRatio = 0, labelGap = 9, bottomGap = 12) {
+      const imgData = getCenteredDarkChartDataUrl(canvasEl, shiftLeftRatio);
+      if (!imgData || !imgData.startsWith("data:image/png")) return;
+
+      const ratio = canvasEl.height / canvasEl.width;
+      const drawWidth = Math.min(maxWidth, 440);
+      const drawHeight = Math.min(drawWidth * ratio, 210);
+
+      ensureSpace(drawHeight + labelGap + bottomGap + 8);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(10.5);
+      doc.setTextColor(30, 41, 59);
+      doc.text(label, margin, y);
+      y += labelGap;
+
+      doc.addImage(imgData, "PNG", margin, y, drawWidth, drawHeight);
+      y += drawHeight + bottomGap;
+    }
+
+    const stdlibCount = allFindings.filter((f) => f.category === "stdlib").length;
+    const discrepancyCount = allFindings.filter((f) => f.category === "discrepancy").length;
+    const smellCount = allFindings.filter((f) => f.category === "smell").length;
+    const totalCategorized = stdlibCount + discrepancyCount + smellCount;
+
+    function pct(count) {
+      if (!totalCategorized) return "0.0%";
+      return `${((count / totalCategorized) * 100).toFixed(1)}%`;
+    }
+
+    const groupedMap = new Map();
+    for (const item of allFindings) {
+      const cat = item.category || "general";
+      const title = item.title || "Issue";
+      const detail = item.detail || "";
+      const key = `${cat}|||${title}|||${detail}`;
+
+      if (!groupedMap.has(key)) {
+        groupedMap.set(key, {
+          category: cat,
+          title,
+          detail,
+          lines: [],
+        });
+      }
+
+      if (item.line !== undefined && item.line !== null && item.line !== "") {
+        const lineStr = String(item.line);
+        if (!groupedMap.get(key).lines.includes(lineStr)) {
+          groupedMap.get(key).lines.push(lineStr);
+        }
+      }
+    }
+
+    const groupedFindings = Array.from(groupedMap.values());
+
+    // Normalize applied auto-fixes text so already-fixed items don't reappear in Refactoring Plan
+    const normalizedFixes = fixes.map((f) => String(f).toLowerCase());
+
+    function isAlreadyAutoFixed(rawTarget, rawAction, lowerTarget, lowerAction) {
+      if (
+        lowerAction.includes("sum(") ||
+        lowerAction.includes("built-in") ||
+        lowerAction.includes("comprehension")
+      ) {
+        if (normalizedFixes.some((f) => f.includes("sum(") || f.includes("sum loop"))) {
+          return true;
+        }
+      }
+
+      if (lowerTarget) {
+        const targetMatchedInFix = normalizedFixes.some((f) => f.includes(lowerTarget));
+        if (
+          targetMatchedInFix &&
+          (lowerAction.includes("case") ||
+            lowerAction.includes("naming") ||
+            lowerAction.includes("rename") ||
+            lowerAction.includes("sum("))
+        ) {
+          return true;
+        }
+      }
+
+      return false;
+    }
+
+    function buildActionableRefactoringSteps(rawSteps) {
+      const result = [];
+
+      for (const step of rawSteps) {
+        const rawTarget = String(step.target || "Code")
+          .replace(/^(fn|var|use):\s*/i, "")
+          .replace(/\(\)$/, "")
+          .trim();
+        const rawAction = String(step.action || "Improve code structure").trim();
+        const lowerAction = rawAction.toLowerCase();
+        const lowerTarget = rawTarget.toLowerCase();
+        const costNum = Number(step.cost);
+
+        // Skip items already handled by automatic fixes
+        if (isAlreadyAutoFixed(rawTarget, rawAction, lowerTarget, lowerAction)) {
+          continue;
+        }
+
+        // Check whether this target actually has any remaining issue in allFindings
+        const matchingFindings = allFindings.filter((f) => {
+          const title = String(f.title || "").toLowerCase();
+          const detail = String(f.detail || "").toLowerCase();
+          return lowerTarget && (title.includes(lowerTarget) || detail.includes(lowerTarget));
+        });
+
+        // Skip targets with no detected issues (e.g., clean functions like `main` or `calculate_total_scores`)
+        if (lowerTarget && matchingFindings.length === 0) {
+          continue;
+        }
+
+        const hasNestingIssue = matchingFindings.some(
+          (f) =>
+            String(f.title || "").toLowerCase().includes("nest") ||
+            String(f.detail || "").toLowerCase().includes("nest")
+        );
+
+        const effortLabel = Number.isFinite(costNum)
+          ? costNum <= 2
+            ? "Low effort"
+            : costNum <= 4
+              ? "Medium effort"
+              : "High effort"
+          : "";
+
+        let simpleText = rawAction;
+
+        if (
+          lowerAction.includes("nest") ||
+          lowerAction.includes("guard") ||
+          lowerAction.includes("early return")
+        ) {
+          if (hasNestingIssue) {
+            simpleText = `Reduce deep if/loop nesting in "${rawTarget}" using early returns or helper functions so the code is easier to read.`;
+          } else {
+            const firstMatch = matchingFindings[0];
+            simpleText = firstMatch
+              ? `Review "${rawTarget}": ${firstMatch.title}${firstMatch.detail ? ` (${firstMatch.detail})` : ""}.`
+              : `Review "${rawTarget}" to keep the code clear and maintainable.`;
+          }
+        } else if (
+          lowerAction.includes("sum(") ||
+          lowerAction.includes("built-in") ||
+          lowerAction.includes("comprehension")
+        ) {
+          simpleText = `Replace the manual loop in "${rawTarget}" with a built-in Python feature/function for cleaner and shorter code.`;
+        } else if (
+          lowerAction.includes("case") ||
+          lowerAction.includes("naming") ||
+          lowerAction.includes("rename")
+        ) {
+          simpleText = `Fix variable or function naming/casing in "${rawTarget}" so names match consistently across the file.`;
+        } else if (
+          lowerAction.includes("extract") ||
+          lowerAction.includes("split") ||
+          lowerAction.includes("long")
+        ) {
+          simpleText = `Break "${rawTarget}" into smaller, focused helper functions so each part has one clear job.`;
+        } else {
+          simpleText = `${rawAction.charAt(0).toUpperCase()}${rawAction.slice(1)} in "${rawTarget}".`;
+        }
+
+        const formatted = effortLabel ? `${simpleText} (${effortLabel})` : simpleText;
+        result.push(`${result.length + 1}. ${formatted}`);
+      }
+
+      return result;
+    }
+
+    const actionableSteps = buildActionableRefactoringSteps(steps);
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(17);
+    doc.setTextColor(15, 23, 42);
+    doc.text(`Code Analysis Report — ${currentFileName || "Untitled"}`, margin, y);
+    y += 22;
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+    doc.setTextColor(100, 116, 139);
+    doc.text(`Generated: ${new Date().toLocaleString()}`, margin, y);
+    y += 18;
+
+    addSectionHeading("Code Metrics & Issue Breakdown");
+    addWrappedLines([
+      `Functions: ${s.functions ?? 0}  |  Variables: ${s.variables ?? 0}  |  Loops: ${s.loops ?? 0}`,
+      `Max Nesting Depth: ${s.max_nesting ?? 0}  |  Total Issues: ${s.total_issues ?? allFindings.length}`,
+      `Naming / Case Issues: ${discrepancyCount} (${pct(discrepancyCount)})`,
+      `Code Smells: ${smellCount} (${pct(smellCount)})`,
+      `Standard Library Hints: ${stdlibCount} (${pct(stdlibCount)})`,
+    ]);
+    y += 5;
+
+    addSectionHeading("Identified Issues");
+    addWrappedLines(
+      groupedFindings.length
+        ? groupedFindings.map((g) => {
+            const countLabel = g.lines.length > 1 ? ` (${g.lines.length} occurrences)` : "";
+            const lineLabel = g.lines.length
+              ? `Line${g.lines.length > 1 ? "s" : ""} ${g.lines.join(", ")}`
+              : "Line ?";
+            const detailPart = g.detail ? ` — ${g.detail}` : "";
+            return `• [${g.category}] ${g.title}${countLabel} (${lineLabel})${detailPart}`;
+          })
+        : ["• No issues found."],
+      10,
+      4
+    );
+    y += 5;
+
+    addSectionHeading("Applied Auto-Fixes");
+    addWrappedLines(fixes.length ? fixes.map((f) => `• ${f}`) : ["• None applied."], 10, 4);
+    y += 5;
+
+    addSectionHeading("Refactoring Plan (A* Search)");
+    addWrappedLines(
+      actionableSteps.length
+        ? actionableSteps
+        : ["• No further refactoring needed — clean functions and auto-fixed items are already handled."],
+      10,
+      4
+    );
+    y += 6;
+
+    const pieCanvasEl = document.getElementById("analysis-pie-canvas");
+    const metricCanvasEl = document.getElementById("code-metrics-bar-canvas");
+    const hasTwoCharts =
+      (pieCanvasEl && pieCanvasEl.style.display !== "none" && pieCanvasEl.width > 0) ||
+      (metricCanvasEl && metricCanvasEl.style.display !== "none" && metricCanvasEl.width > 0);
+
+    if (hasTwoCharts) {
+      addSectionHeading("Charts & Visual Summary", 8);
+      y += 3;
+      addCanvasChartToPdf(pieCanvasEl, "Analysis Overview", 0.18, 10, 14);
+      addCanvasChartToPdf(metricCanvasEl, "Code Metrics", 0, 10, 14);
+    }
+
+    const safeBaseName = (currentFileName || "report").replace(/\.[^.]+$/, "");
+    doc.save(`${safeBaseName}_analysis_report.pdf`);
   });
 }
 
