@@ -809,6 +809,283 @@ button {
   padding: 6px 8px;
 }
 
+/* =========================================
+   Preloader: Microchip Analysis Overlay
+   ========================================= */
+.analyzer-preloader {
+  position: fixed;
+  inset: 0;
+  z-index: 9500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(5, 9, 13, 0.84);
+  backdrop-filter: blur(5px);
+}
+
+.analyzer-preloader[hidden] {
+  display: none;
+}
+
+.preloader-card {
+  --chip-dark: #103466;
+  --chip-neon: #38bdf8;
+  --chip-bright: #b8f1ff;
+
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 24px 32px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #071224 0%, #05090d 100%);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.7), 0 0 28px rgba(56, 189, 248, 0.16);
+}
+
+.preloader-step-text {
+  margin: 0;
+  font-family: var(--font-code);
+  font-size: 0.82rem;
+  color: var(--chip-bright);
+  letter-spacing: 0.02em;
+}
+
+/* Preloader: Microchip SVG & Animations */
+.analyzer-preloader .microchip {
+  display: block;
+  width: 112px;
+  height: auto;
+  color: var(--chip-neon);
+  filter: drop-shadow(0 0 10px rgba(56, 189, 248, 0.35));
+}
+
+.analyzer-preloader .microchip__center,
+.analyzer-preloader .microchip__dot,
+.analyzer-preloader .microchip__line,
+.analyzer-preloader .microchip__lines,
+.analyzer-preloader .microchip__spark,
+.analyzer-preloader .microchip__wave {
+  animation-duration: 5s;
+  animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+  animation-iteration-count: infinite;
+}
+
+.analyzer-preloader .microchip__core,
+.analyzer-preloader .microchip__dot {
+  fill: var(--chip-dark);
+}
+
+.analyzer-preloader .microchip__center,
+.analyzer-preloader .microchip__wave {
+  transform-origin: 25px 25px;
+}
+
+.analyzer-preloader .microchip__center {
+  animation-name: preloader-center-scale;
+}
+
+.analyzer-preloader .microchip__dot--1 { animation-name: preloader-dot-scale1; transform-origin: 3px 38px; }
+.analyzer-preloader .microchip__dot--2 { animation-name: preloader-dot-scale2; transform-origin: 3px 54px; }
+.analyzer-preloader .microchip__dot--3 { animation-name: preloader-dot-scale3; transform-origin: 3px 70px; }
+.analyzer-preloader .microchip__dot--4 { animation-name: preloader-dot-scale4; transform-origin: 3px 3px; }
+.analyzer-preloader .microchip__dot--5 { animation-name: preloader-dot-scale5; transform-origin: 20px 3px; }
+.analyzer-preloader .microchip__dot--6 { animation-name: preloader-dot-scale6; transform-origin: 3px 30px; }
+.analyzer-preloader .microchip__dot--7 { animation-name: preloader-dot-scale7; transform-origin: 37px 3px; }
+.analyzer-preloader .microchip__dot--8 { animation-name: preloader-dot-scale8; transform-origin: 54px 3px; }
+.analyzer-preloader .microchip__dot--9 { animation-name: preloader-dot-scale9; transform-origin: 71px 3px; }
+
+.analyzer-preloader .microchip__line {
+  stroke: var(--chip-dark);
+}
+
+.analyzer-preloader .microchip__line--1 { animation-name: preloader-line-draw1; }
+.analyzer-preloader .microchip__line--2 { animation-name: preloader-line-draw2; }
+.analyzer-preloader .microchip__line--3 { animation-name: preloader-line-draw3; }
+.analyzer-preloader .microchip__line--4 { animation-name: preloader-line-draw4; }
+.analyzer-preloader .microchip__line--5 { animation-name: preloader-line-draw5; }
+.analyzer-preloader .microchip__line--6 { animation-name: preloader-line-draw6; }
+.analyzer-preloader .microchip__line--7 { animation-name: preloader-line-draw7; }
+.analyzer-preloader .microchip__line--8 { animation-name: preloader-line-draw8; }
+.analyzer-preloader .microchip__line--9 { animation-name: preloader-line-draw9; }
+
+.analyzer-preloader .microchip__lines {
+  animation-name: preloader-lines-scale;
+  transform-origin: 54px 54px;
+}
+
+.analyzer-preloader .microchip__spark,
+.analyzer-preloader .microchip__wave {
+  animation-timing-function: linear;
+  stroke: var(--chip-neon);
+}
+
+.analyzer-preloader .microchip__spark--1 { animation-name: preloader-spark1; }
+.analyzer-preloader .microchip__spark--2 { animation-name: preloader-spark2; }
+.analyzer-preloader .microchip__spark--3 { animation-name: preloader-spark3; }
+.analyzer-preloader .microchip__spark--4 { animation-name: preloader-spark4; }
+.analyzer-preloader .microchip__spark--5 { animation-name: preloader-spark5; }
+.analyzer-preloader .microchip__spark--6 { animation-name: preloader-spark6; }
+.analyzer-preloader .microchip__spark--7 { animation-name: preloader-spark7; }
+.analyzer-preloader .microchip__spark--8 { animation-name: preloader-spark8; }
+.analyzer-preloader .microchip__spark--9 { animation-name: preloader-spark9; }
+
+.analyzer-preloader .microchip__wave--1 { animation-name: preloader-wave-scale1; }
+.analyzer-preloader .microchip__wave--2 { animation-name: preloader-wave-scale2; }
+
+/* Preloader: Keyframe Animations */
+@keyframes preloader-center-scale {
+  from, to { transform: scale(0); }
+  12.5%, 75% { transform: scale(1); }
+}
+@keyframes preloader-dot-scale1 {
+  from, 20%, 81.25%, to { transform: scale(0); }
+  32.5%, 68.75% { transform: scale(1); }
+}
+@keyframes preloader-dot-scale2 {
+  from, 10.5%, 87.5%, to { transform: scale(0); }
+  23%, 75% { transform: scale(1); }
+}
+@keyframes preloader-dot-scale3 {
+  from, 20%, 81.25%, to { transform: scale(0); }
+  32.5%, 68.75% { transform: scale(1); }
+}
+@keyframes preloader-dot-scale4 {
+  from, 20%, 81.25%, to { transform: scale(0); }
+  32.5%, 68.75% { transform: scale(1); }
+}
+@keyframes preloader-dot-scale5 {
+  from, 11.5%, 87.5%, to { transform: scale(0); }
+  24%, 75% { transform: scale(1); }
+}
+@keyframes preloader-dot-scale6 {
+  from, 14.5%, 85%, to { transform: scale(0); }
+  27%, 72.5% { transform: scale(1); }
+}
+@keyframes preloader-dot-scale7 {
+  from, 20%, 81.25%, to { transform: scale(0); }
+  32.5%, 68.75% { transform: scale(1); }
+}
+@keyframes preloader-dot-scale8 {
+  from, 11%, 87.5%, to { transform: scale(0); }
+  23.5%, 75% { transform: scale(1); }
+}
+@keyframes preloader-dot-scale9 {
+  from, 20%, 81.25%, to { transform: scale(0); }
+  32.5%, 68.75% { transform: scale(1); }
+}
+@keyframes preloader-line-draw1 {
+  from, 93.75%, to { stroke-dashoffset: 59; }
+  25%, 68.75% { stroke-dashoffset: 17; }
+}
+@keyframes preloader-line-draw2 {
+  from, 93.75%, to { stroke-dashoffset: 42; }
+  25%, 68.75% { stroke-dashoffset: 0; }
+}
+@keyframes preloader-line-draw3 {
+  from, 93.75%, to { stroke-dashoffset: 59; }
+  25%, 68.75% { stroke-dashoffset: 17; }
+}
+@keyframes preloader-line-draw4 {
+  from, 93.75%, to { stroke-dashoffset: 78; }
+  25%, 68.75% { stroke-dashoffset: 18; }
+}
+@keyframes preloader-line-draw5 {
+  from, 93.75%, to { stroke-dashoffset: 60; }
+  25%, 68.75% { stroke-dashoffset: 0; }
+}
+@keyframes preloader-line-draw6 {
+  from, 93.75%, to { stroke-dashoffset: 91; }
+  25%, 68.75% { stroke-dashoffset: 31; }
+}
+@keyframes preloader-line-draw7 {
+  from, 93.75%, to { stroke-dashoffset: 60; }
+  25%, 68.75% { stroke-dashoffset: 17; }
+}
+@keyframes preloader-line-draw8 {
+  from, 93.75%, to { stroke-dashoffset: 43; }
+  25%, 68.75% { stroke-dashoffset: 0; }
+}
+@keyframes preloader-line-draw9 {
+  from, 93.75%, to { stroke-dashoffset: 60; }
+  25%, 68.75% { stroke-dashoffset: 17; }
+}
+@keyframes preloader-lines-scale {
+  from { opacity: 1; transform: scale(0); }
+  12.5%, 75% { opacity: 1; transform: scale(1); }
+  93.75%, to { opacity: 0; transform: scale(0.5); }
+}
+@keyframes preloader-spark1 {
+  from, 27.5% { stroke-dashoffset: 59; }
+  50%, 52.5% { stroke-dashoffset: -25; }
+  75%, to { stroke-dashoffset: -109; }
+}
+@keyframes preloader-spark2 {
+  from, 27.5% { stroke-dashoffset: 42; }
+  50%, 52.5% { stroke-dashoffset: -42; }
+  75%, to { stroke-dashoffset: -126; }
+}
+@keyframes preloader-spark3 {
+  from, 27.5% { stroke-dashoffset: 59; }
+  50%, 52.5% { stroke-dashoffset: -25; }
+  75%, to { stroke-dashoffset: -109; }
+}
+@keyframes preloader-spark4 {
+  from, 27.5% { stroke-dashoffset: 78; }
+  50%, 52.5% { stroke-dashoffset: -42; }
+  75%, to { stroke-dashoffset: -162; }
+}
+@keyframes preloader-spark5 {
+  from, 27.5% { stroke-dashoffset: 60; }
+  50%, 52.5% { stroke-dashoffset: -60; }
+  75%, to { stroke-dashoffset: -180; }
+}
+@keyframes preloader-spark6 {
+  from, 27.5% { stroke-dashoffset: 91; }
+  50%, 52.5% { stroke-dashoffset: -29; }
+  75%, to { stroke-dashoffset: -149; }
+}
+@keyframes preloader-spark7 {
+  from, 27.5% { stroke-dashoffset: 60; }
+  50%, 52.5% { stroke-dashoffset: -26; }
+  75%, to { stroke-dashoffset: -112; }
+}
+@keyframes preloader-spark8 {
+  from, 27.5% { stroke-dashoffset: 43; }
+  50%, 52.5% { stroke-dashoffset: -43; }
+  75%, to { stroke-dashoffset: -129; }
+}
+@keyframes preloader-spark9 {
+  from, 27.5% { stroke-dashoffset: 60; }
+  50%, 52.5% { stroke-dashoffset: -26; }
+  75%, to { stroke-dashoffset: -112; }
+}
+@keyframes preloader-wave-scale1 {
+  from, 0%, 25%, 50%, 75% {
+    animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+    stroke-width: 6px;
+    transform: scale(1);
+  }
+  10%, 35%, 60%, 85%, to {
+    animation-timing-function: steps(1);
+    stroke-width: 0;
+    transform: scale(2);
+  }
+}
+@keyframes preloader-wave-scale2 {
+  from, 5%, 30%, 55%, 80% {
+    animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+    stroke-width: 6px;
+    transform: scale(1);
+  }
+  15%, 40%, 65%, 90%, to {
+    animation-timing-function: steps(1);
+    stroke-width: 0;
+    transform: scale(2);
+  }
+}
+/* End Preloader */
+
 @media (max-width: 980px) {
   .ide-grid {
     grid-template-columns: 1fr;
