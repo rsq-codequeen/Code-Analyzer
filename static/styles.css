@@ -458,6 +458,12 @@ button {
   padding: 6px 12px;
 }
 
+.btn-primary-one{
+  background:var(--amber);
+  font-weight: 600;
+  padding: 6px 12px;
+}
+
 .btn-primary:hover {
   filter: brightness(1.08);
 }
@@ -866,9 +872,10 @@ button {
 .analyzer-preloader .microchip__lines,
 .analyzer-preloader .microchip__spark,
 .analyzer-preloader .microchip__wave {
-  animation-duration: 15s;
+  animation-duration: 1.5s;
   animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
-  animation-iteration-count: infinite;
+  animation-iteration-count: 1;
+  animation-fill-mode: forwards;
 }
 
 .analyzer-preloader .microchip__core,

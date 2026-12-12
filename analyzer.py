@@ -162,6 +162,61 @@ def analyze_code(code: str) -> dict:
         parsed = ast.parse(code)
     except SyntaxError as exc:
         err_line = exc.lineno or 1
+        lines = code.splitlines()
+        err_idx = err_line - 1
+
+        if 0 <= err_idx < len(lines) and "was never closed" in str(exc.msg):
+            pairs = {"(": ")", "[": "]", "{": "}"}
+            stack = []
+            for ch in lines[err_idx]:
+                if ch in pairs:
+                    stack.append(pairs[ch])
+                elif ch in pairs.values() and stack and stack[-1] == ch:
+                    stack.pop()
+
+            if stack:
+                closing_str = "".join(reversed(stack))
+                lines[err_idx] = lines[err_idx] + closing_str
+                candidate = "\n".join(lines) + ("\n" if code.endswith("\n") else "")
+                try:
+                    ast.parse(candidate)
+                    repaired = analyze_code(candidate)
+                    repaired["applied_fixes"].insert(
+                        0, f"Line {err_line}: Auto-closed missing '{closing_str}'."
+                    )
+                    repaired["discrepancies"].insert(
+                        0,
+                        {
+                            "title": f"Auto-closed bracket: {exc.msg}",
+                            "line": err_line,
+                            "detail": f"Inserted missing '{closing_str}' at end of line {err_line}.",
+                        },
+                    )
+                    repaired["trace"].insert(
+                        0,
+                        {
+                            "pipe": "ast",
+                            "stage": "Bracket Fix",
+                            "stageClass": "fix",
+                            "line": err_line,
+                            "title": f"LIFO Stack Auto-Closed Missing '{closing_str}'",
+                            "detail": f"SyntaxError '{exc.msg}' caught on line {err_line}. Balanced parentheses via LIFO stack and re-parsed AST.",
+                            "formula": f"Unmatched stack = {list(reversed(stack))} -> Appended '{closing_str}'",
+                            "ds": {
+                                "title": "DATA STRUCTURE: LIFO BRACKET STACK",
+                                "tag": "Stack Recovery",
+                                "type": "kv",
+                                "items": [
+                                    {"key": "SyntaxError", "val": f"Line {err_line}", "status": "warn"},
+                                    {"key": "Stack Pop", "val": f"Inserted '{closing_str}'", "status": "match"},
+                                ],
+                            },
+                        },
+                    )
+                    return repaired
+                except SyntaxError:
+                    pass
+
         trace.append({
             "pipe": "ast",
             "stage": "SyntaxError",

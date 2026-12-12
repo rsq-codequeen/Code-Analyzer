@@ -36,7 +36,7 @@ const sumIssuesEl = document.getElementById("sum-issues");
 
 const analyzerPreloader = document.getElementById("analyzer-preloader");
 const preloaderStepText = document.getElementById("preloader-step-text");
-const PRELOADER_DURATION_MS = 1800;
+const PRELOADER_DURATION_MS = 1500;
 
 const preloaderSteps = [
   "Scanning code structure...",
