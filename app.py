@@ -1,7 +1,9 @@
+import ast
 from flask import Flask, jsonify, render_template, request
 
 from analyzer import analyze_code, build_code_tree, compute_function_metrics
 from charts import build_metric_charts
+from features import max_nesting_depth
 from search_planner import plan_refactoring_astar
 
 app = Flask(__name__)
@@ -25,15 +27,23 @@ def api_analyze():
     fn_names = metrics.get("functions", [])
     risks = metrics.get("risk_scores", [])
     costs = metrics.get("refactor_costs", [])
+    fn_actions = analysis.get("fn_actions", {})
 
     planner_issues = []
     for idx, fn_name in enumerate(fn_names):
         risk_val = float(risks[idx]) if idx < len(risks) else 10.0
         cost_val = float(costs[idx]) if idx < len(costs) else 3.0
+        actions = fn_actions.get(fn_name, [])
+
+        # Include functions that either have specific detected issues OR >= 50% ML risk
+        if not actions and risk_val < 50.0:
+            continue
+
+        action_text = "; ".join(actions) if actions else "Decompose function to reduce ML-predicted complexity risk"
         planner_issues.append({
             "id": f"fn_{idx}",
-            "target": f"fn: {fn_name}()",
-            "action": "Simplify nesting & validate inputs",
+            "target": f"fn: {fn_name}() [ML Risk {risk_val}%]",
+            "action": action_text,
             "cost": cost_val,
             "risk": risk_val,
         })
@@ -41,12 +51,37 @@ def api_analyze():
     search_result = plan_refactoring_astar(planner_issues)
     charts = build_metric_charts(fn_names, risks, costs)
 
+    try:
+        parsed = ast.parse(code)
+        var_count = sum(
+            1 for n in ast.walk(parsed) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
+        )
+        loop_count = sum(
+            1 for n in ast.walk(parsed) if isinstance(n, (ast.For, ast.AsyncFor, ast.While))
+        )
+        max_nest = max_nesting_depth(parsed)
+    except SyntaxError:
+        var_count = loop_count = max_nest = 0
+
+    total_issues = (
+        len(analysis.get("discrepancies", []))
+        + len(analysis.get("code_smells", []))
+        + len(analysis.get("stdlib_hints", []))
+    )
+
     return jsonify({
         "corrected_code": analysis.get("corrected_code", code),
         "applied_fixes": analysis.get("applied_fixes", []),
         "discrepancies": analysis.get("discrepancies", []),
         "code_smells": analysis.get("code_smells", []),
         "stdlib_hints": analysis.get("stdlib_hints", []),
+        "code_summary": {
+            "functions": len(fn_names),
+            "variables": var_count,
+            "loops": loop_count,
+            "max_nesting": max_nest,
+            "total_issues": total_issues,
+        },
         "tree": tree,
         "search": search_result,
         "charts": charts,

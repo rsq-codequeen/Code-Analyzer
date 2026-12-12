@@ -866,7 +866,7 @@ button {
 .analyzer-preloader .microchip__lines,
 .analyzer-preloader .microchip__spark,
 .analyzer-preloader .microchip__wave {
-  animation-duration: 5s;
+  animation-duration: 15s;
   animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
   animation-iteration-count: infinite;
 }

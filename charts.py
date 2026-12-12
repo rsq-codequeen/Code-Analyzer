@@ -28,8 +28,10 @@ def build_metric_charts(functions: list[str], risk_scores, refactor_costs) -> di
     fig_risk.patch.set_facecolor("#161b22")
     ax_risk.set_facecolor("#0d1117")
     ax_risk.bar(labels, risks, color="#f85149", width=0.5)
-    ax_risk.set_title("Function Risk Score", color="#e6edf3", fontsize=10)
-    ax_risk.set_ylabel("Risk", color="#8b949e", fontsize=8)
+    ax_risk.set_ylim(0, 105)
+    ax_risk.set_title("ML Bug Risk Score (%)", color="#e6edf3", fontsize=10)
+    ax_risk.set_ylabel("Risk %", color="#8b949e", fontsize=8)
+
     ax_risk.tick_params(colors="#e6edf3", labelsize=8)
     for spine in ax_risk.spines.values():
         spine.set_color("#30363d")

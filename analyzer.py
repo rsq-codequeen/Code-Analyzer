@@ -1,5 +1,9 @@
 import ast
+import re
 import numpy as np
+
+from features import extract_function_features, max_nesting_depth
+from ml_model import get_trained_model
 
 
 def _slice_lines(lines: list[str], node: ast.AST) -> str:
@@ -8,13 +12,6 @@ def _slice_lines(lines: list[str], node: ast.AST) -> str:
     if not start:
         return ""
     return "\n".join(lines[max(0, start - 1) : min(len(lines), end or start)])
-
-
-def _max_nesting_depth(node: ast.AST, depth: int = 0) -> int:
-    block_types = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.With, ast.AsyncWith)
-    next_depth = depth + 1 if isinstance(node, block_types) else depth
-    child_depths = [_max_nesting_depth(child, next_depth) for child in ast.iter_child_nodes(node)]
-    return max([next_depth] + child_depths)
 
 
 def build_code_tree(code: str, filename: str = "target_script.py") -> dict:
@@ -47,12 +44,29 @@ def build_code_tree(code: str, filename: str = "target_script.py") -> dict:
             })
 
         elif isinstance(stmt, ast.FunctionDef):
-            depth = _max_nesting_depth(stmt)
-            has_smell = depth >= 4
+            depth = max_nesting_depth(stmt)
+            has_mutable = any(
+                isinstance(d, (ast.List, ast.Dict, ast.Set))
+                for d in stmt.args.defaults
+            )
+            has_bare_except = any(
+                isinstance(n, ast.ExceptHandler) and n.type is None
+                for n in ast.walk(stmt)
+            )
+            has_smell = depth >= 4 or has_mutable or has_bare_except
+
+            reasons = []
+            if depth >= 4:
+                reasons.append(f"Deep nesting (depth {depth})")
+            if has_mutable:
+                reasons.append("Mutable default arg")
+            if has_bare_except:
+                reasons.append("Bare except")
+
             fn_node = {
                 "name": f"fn: {stmt.name}()",
                 "hasError": has_smell,
-                "issue": f"Deep nesting (depth {depth})" if has_smell else None,
+                "issue": ", ".join(reasons) if reasons else None,
                 "codeSnippet": _slice_lines(lines, stmt),
                 "children": [],
             }
@@ -72,17 +86,93 @@ def build_code_tree(code: str, filename: str = "target_script.py") -> dict:
     return root
 
 
+def _detect_manual_sum_loop(for_node: ast.For) -> tuple[str, str] | None:
+    """Return (target_var, iterable_src) if `for_node` is a simple 1-line sum loop."""
+    if len(for_node.body) != 1 or not isinstance(for_node.target, ast.Name):
+        return None
+    loop_var = for_node.target.id
+    body_item = for_node.body[0]
+
+    # Case 1: total += x
+    if (
+        isinstance(body_item, ast.AugAssign)
+        and isinstance(body_item.op, ast.Add)
+        and isinstance(body_item.target, ast.Name)
+        and isinstance(body_item.value, ast.Name)
+        and body_item.value.id == loop_var
+    ):
+        return body_item.target.id, ast.unparse(for_node.iter)
+
+    # Case 2: total = total + x  or  total = x + total
+    if (
+        isinstance(body_item, ast.Assign)
+        and len(body_item.targets) == 1
+        and isinstance(body_item.targets[0], ast.Name)
+        and isinstance(body_item.value, ast.BinOp)
+        and isinstance(body_item.value.op, ast.Add)
+    ):
+        target_var = body_item.targets[0].id
+        left, right = body_item.value.left, body_item.value.right
+        if (
+            isinstance(left, ast.Name)
+            and isinstance(right, ast.Name)
+            and {left.id, right.id} == {target_var, loop_var}
+        ):
+            return target_var, ast.unparse(for_node.iter)
+
+    return None
+
+
 def analyze_code(code: str) -> dict:
     discrepancies = []
     code_smells = []
     stdlib_hints = []
     applied_fixes = []
+    fn_actions: dict[str, list[str]] = {}
+
+    def record_fn_action(fn_name: str, action: str) -> None:
+        fn_actions.setdefault(fn_name, [])
+        if action not in fn_actions[fn_name]:
+            fn_actions[fn_name].append(action)
 
     try:
         parsed = ast.parse(code)
     except SyntaxError as exc:
+        fixed_code = code
+        lines = code.splitlines()
+        err_idx = (exc.lineno or 1) - 1
+        if 0 <= err_idx < len(lines) and "was never closed" in str(exc.msg):
+            pairs = {"(": ")", "[": "]", "{": "}"}
+            stack = []
+            for ch in lines[err_idx]:
+                if ch in pairs:
+                    stack.append(pairs[ch])
+                elif ch in pairs.values() and stack and stack[-1] == ch:
+                    stack.pop()
+            if stack:
+                lines[err_idx] = lines[err_idx] + "".join(reversed(stack))
+                candidate = "\n".join(lines) + ("\n" if code.endswith("\n") else "")
+                try:
+                    ast.parse(candidate)
+                    # Re-run full analysis on the bracket-repaired code!
+                    repaired_result = analyze_code(candidate)
+                    repaired_result["applied_fixes"].insert(
+                        0, f"Line {exc.lineno}: Auto-closed missing '{''.join(reversed(stack))}'."
+                    )
+                    repaired_result["discrepancies"].insert(
+                        0,
+                        {
+                            "title": f"Auto-closed bracket: {exc.msg}",
+                            "line": exc.lineno or 1,
+                            "detail": f"Inserted missing '{''.join(reversed(stack))}' at end of line {exc.lineno}.",
+                        },
+                    )
+                    return repaired_result
+                except SyntaxError:
+                    pass
+
         return {
-            "corrected_code": code,
+            "corrected_code": fixed_code,
             "applied_fixes": [],
             "discrepancies": [
                 {
@@ -93,11 +183,18 @@ def analyze_code(code: str) -> dict:
             ],
             "code_smells": [],
             "stdlib_hints": [],
+            "fn_actions": {},
         }
 
     lines = code.splitlines()
+    # Map each line number to its enclosing function name (if any)
+    line_to_fn: dict[int, str] = {}
+    for stmt in parsed.body:
+        if isinstance(stmt, ast.FunctionDef):
+            for ln in range(stmt.lineno, (stmt.end_lineno or stmt.lineno) + 1):
+                line_to_fn[ln] = stmt.name
 
-    # 1. Collect variable/function/argument names that are assigned or defined
+    # 1. Collect all defined variable/function/argument names
     defined_names = set()
     for node in ast.walk(parsed):
         if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
@@ -107,64 +204,195 @@ def analyze_code(code: str) -> dict:
         elif isinstance(node, ast.arg):
             defined_names.add(node.arg)
 
-    # 2. Check for simple case mismatches on variable reads
+    # 2. Auto-fix variable case mismatches
     for node in ast.walk(parsed):
         if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
             if node.id in defined_names:
                 continue
-
-            case_matches = [name for name in defined_names if name.lower() == node.id.lower()]
+            case_matches = [n for n in defined_names if n.lower() == node.id.lower()]
             if len(case_matches) == 1:
                 canonical = case_matches[0]
                 line_idx = node.lineno - 1
-                lines[line_idx] = lines[line_idx].replace(node.id, canonical)
-                msg = f"Line {node.lineno}: Replaced '{node.id}' with '{canonical}'."
-                applied_fixes.append(msg)
+                lines[line_idx] = re.sub(rf"\b{re.escape(node.id)}\b", canonical, lines[line_idx])
+                applied_fixes.append(
+                    f"Line {node.lineno}: Fixed case mismatch '{node.id}' -> '{canonical}'."
+                )
                 discrepancies.append({
                     "title": f"Case mismatch: '{node.id}' -> '{canonical}'",
                     "line": node.lineno,
-                    "detail": "Auto-fixed to match existing variable casing.",
+                    "detail": "Auto-fixed variable name casing to match definition.",
                 })
+                if node.lineno in line_to_fn:
+                    record_fn_action(line_to_fn[node.lineno], f"Standardize variable casing ('{canonical}')")
 
-    # 3. Check for manual sum loops and deep function nesting
-    for stmt in parsed.body:
-        if isinstance(stmt, ast.FunctionDef):
-            depth = _max_nesting_depth(stmt)
-            if depth >= 4:
-                code_smells.append({
-                    "title": f"Deep nesting in '{stmt.name}()'",
-                    "line": stmt.lineno,
-                    "detail": f"Nesting depth is {depth}. Consider early returns or helper functions.",
-                })
-
-        for inner in ast.walk(stmt):
-            if isinstance(inner, ast.For) and len(inner.body) == 1:
-                body_item = inner.body[0]
-                is_add_assign = isinstance(body_item, ast.AugAssign) and isinstance(body_item.op, ast.Add)
-                is_rebind_add = (
-                    isinstance(body_item, ast.Assign)
-                    and len(body_item.targets) == 1
-                    and isinstance(body_item.value, ast.BinOp)
-                    and isinstance(body_item.value.op, ast.Add)
+    # 3. Auto-fix bare `except:` -> `except Exception:`
+    for node in ast.walk(parsed):
+        if isinstance(node, ast.ExceptHandler) and node.type is None:
+            line_idx = node.lineno - 1
+            updated = re.sub(r"\bexcept\s*:", "except Exception:", lines[line_idx], count=1)
+            if updated != lines[line_idx]:
+                lines[line_idx] = updated
+                applied_fixes.append(
+                    f"Line {node.lineno}: Replaced bare 'except:' with 'except Exception:'."
                 )
-                if is_add_assign or is_rebind_add:
-                    stdlib_hints.append({
-                        "title": "Manual accumulation loop",
-                        "line": inner.lineno,
-                        "detail": "Check if built-in sum() can replace this loop cleanly.",
-                    })
+            code_smells.append({
+                "title": "Bare 'except:' clause",
+                "line": node.lineno,
+                "detail": "Bare except catches SystemExit/KeyboardInterrupt. Catch specific exceptions.",
+            })
+            if node.lineno in line_to_fn:
+                record_fn_action(line_to_fn[node.lineno], "Catch specific exception types instead of bare except")
+
+    # 4. Function-level checks (nesting, parameters, mutable defaults, unused vars)
+    # Track line replacements for multi-line blocks (e.g., manual sum loops)
+    line_replacements: dict[int, tuple[int, list[str]]] = {}
+
+    for stmt in parsed.body:
+        if not isinstance(stmt, ast.FunctionDef):
+            continue
+
+        # 4a. Deep nesting
+        depth = max_nesting_depth(stmt)
+        if depth >= 4:
+            code_smells.append({
+                "title": f"Deep nesting in '{stmt.name}()'",
+                "line": stmt.lineno,
+                "detail": f"Nesting depth is {depth}. Flatten using early returns or helper functions.",
+            })
+            record_fn_action(stmt.name, f"Flatten deep nesting (depth {depth}) with guard clauses")
+
+        # 4b. Too many parameters
+        param_count = len(stmt.args.args)
+        if param_count >= 5:
+            code_smells.append({
+                "title": f"Too many parameters in '{stmt.name}()' ({param_count})",
+                "line": stmt.lineno,
+                "detail": "Functions with 5+ parameters are hard to maintain. Group related inputs into a dict/dataclass.",
+            })
+            record_fn_action(stmt.name, f"Group {param_count} parameters into a config object")
+
+        # 4c. Mutable default arguments (e.g., def f(items=[]):)
+        n_args = len(stmt.args.args)
+        n_defs = len(stmt.args.defaults)
+        for idx, default_node in enumerate(stmt.args.defaults):
+            if isinstance(default_node, (ast.List, ast.Dict, ast.Set)):
+                arg_name = stmt.args.args[n_args - n_defs + idx].arg
+                empty_literal = "[]" if isinstance(default_node, ast.List) else ("{}" if isinstance(default_node, ast.Dict) else "set()")
+                def_line_idx = stmt.lineno - 1
+                lines[def_line_idx] = re.sub(
+                    rf"\b{re.escape(arg_name)}\s*=\s*(\[\]|\{{\}}|set\(\))",
+                    f"{arg_name}=None",
+                    lines[def_line_idx],
+                    count=1,
+                )
+                # Insert `if arg is None: arg = []` right after def line
+                body_indent = " " * (stmt.body[0].col_offset if stmt.body else stmt.col_offset + 4)
+                guard_lines = [
+                    f"{body_indent}if {arg_name} is None:",
+                    f"{body_indent}    {arg_name} = {empty_literal}",
+                ]
+                line_replacements[stmt.lineno] = (stmt.lineno, [lines[def_line_idx]] + guard_lines)
+                applied_fixes.append(
+                    f"Line {stmt.lineno}: Replaced mutable default '{arg_name}={empty_literal}' with '{arg_name}=None'."
+                )
+                code_smells.append({
+                    "title": f"Mutable default argument '{arg_name}' in '{stmt.name}()'",
+                    "line": stmt.lineno,
+                    "detail": "Default lists/dicts persist across calls. Use None and initialize inside the function.",
+                })
+                record_fn_action(stmt.name, f"Replace mutable default '{arg_name}'")
+
+        # 4d. Unused local variables
+        assigned_vars: dict[str, int] = {}
+        loaded_vars: set[str] = set()
+        for inner in ast.walk(stmt):
+            if isinstance(inner, ast.Name):
+                if isinstance(inner.ctx, ast.Store) and not inner.id.startswith("_"):
+                    assigned_vars.setdefault(inner.id, inner.lineno)
+                elif isinstance(inner.ctx, ast.Load):
+                    loaded_vars.add(inner.id)
+
+        for var_name, var_line in assigned_vars.items():
+            if var_name not in loaded_vars:
+                discrepancies.append({
+                    "title": f"Unused variable '{var_name}' in '{stmt.name}()'",
+                    "line": var_line,
+                    "detail": f"'{var_name}' is assigned on line {var_line} but never read.",
+                })
+                record_fn_action(stmt.name, f"Remove unused variable '{var_name}'")
+
+    # 5. Loop checks across the file: manual sum() & range(len(...))
+    for node in ast.walk(parsed):
+        if isinstance(node, ast.For):
+            owner_fn = line_to_fn.get(node.lineno)
+
+            # 5a. range(len(seq)) anti-pattern
+            if (
+                isinstance(node.iter, ast.Call)
+                and isinstance(node.iter.func, ast.Name)
+                and node.iter.func.id == "range"
+                and len(node.iter.args) == 1
+                and isinstance(node.iter.args[0], ast.Call)
+                and isinstance(node.iter.args[0].func, ast.Name)
+                and node.iter.args[0].func.id == "len"
+            ):
+                seq_name = ast.unparse(node.iter.args[0].args[0]) if node.iter.args[0].args else "items"
+                stdlib_hints.append({
+                    "title": f"Use enumerate({seq_name}) instead of range(len(...))",
+                    "line": node.lineno,
+                    "detail": f"Replace 'for ... in range(len({seq_name})):' with 'for idx, item in enumerate({seq_name}):'.",
+                })
+                if owner_fn:
+                    record_fn_action(owner_fn, f"Replace range(len({seq_name})) with enumerate()")
+
+            # 5b. Manual sum loop (auto-fixable when single-line)
+            sum_match = _detect_manual_sum_loop(node)
+            if sum_match:
+                target_var, iter_src = sum_match
+                end_ln = node.end_lineno or node.lineno
+                if node.lineno not in line_replacements:
+                    indent = " " * node.col_offset
+                    line_replacements[node.lineno] = (
+                        end_ln,
+                        [f"{indent}{target_var} += sum({iter_src})"],
+                    )
+                    applied_fixes.append(
+                        f"Lines {node.lineno}-{end_ln}: Replaced manual accumulation loop with '{target_var} += sum({iter_src})'."
+                    )
+                stdlib_hints.append({
+                    "title": f"Manual accumulation loop into '{target_var}'",
+                    "line": node.lineno,
+                    "detail": f"Built-in sum({iter_src}) replaces this loop cleanly.",
+                })
+                if owner_fn:
+                    record_fn_action(owner_fn, f"Use built-in sum({iter_src})")
+
+    # Rebuild final lines applying any multi-line replacements cleanly
+    final_lines = []
+    idx = 0
+    while idx < len(lines):
+        lineno = idx + 1
+        if lineno in line_replacements:
+            end_lineno, new_block = line_replacements[lineno]
+            final_lines.extend(new_block)
+            idx = end_lineno
+        else:
+            final_lines.append(lines[idx])
+            idx += 1
 
     trailing_newline = "\n" if code.endswith("\n") else ""
     return {
-        "corrected_code": "\n".join(lines) + trailing_newline,
+        "corrected_code": "\n".join(final_lines) + trailing_newline,
         "applied_fixes": applied_fixes,
         "discrepancies": discrepancies,
         "code_smells": code_smells,
         "stdlib_hints": stdlib_hints,
+        "fn_actions": fn_actions,
     }
 
 
 def compute_function_metrics(code: str) -> dict:
+    """Compute NumPy AST features, ML-predicted risk scores (0-100%), and refactor costs."""
     try:
         parsed = ast.parse(code)
     except SyntaxError:
@@ -175,38 +403,35 @@ def compute_function_metrics(code: str) -> dict:
         }
 
     fn_names = []
-    rows = []  # [loc, depth, smell_weight]
+    feature_rows = []
 
     for stmt in parsed.body:
         if isinstance(stmt, ast.FunctionDef):
-            start = stmt.lineno
-            end = stmt.end_lineno or stmt.lineno
-            loc = max(1, end - start + 1)
-            depth = _max_nesting_depth(stmt)
-            smell_weight = float(max(0, depth - 3))
-
             fn_names.append(stmt.name)
-            rows.append([float(loc), float(depth), smell_weight])
+            feature_rows.append(extract_function_features(stmt))
 
-    if not rows:
+    if not feature_rows:
         return {
             "functions": [],
             "risk_scores": np.array([]),
             "refactor_costs": np.array([]),
         }
 
-    matrix = np.array(rows, dtype=float)
+    # Shape: (num_functions, 8)
+    matrix = np.vstack(feature_rows)
 
-    col_min = matrix.min(axis=0)
-    col_span = np.ptp(matrix, axis=0)
-    safe_span = np.where(col_span > 0, col_span, 1.0)
-    norm = np.where(col_span > 0, (matrix - col_min) / safe_span, 0.0)
+    # Predict bug/refactor probability using from-scratch NumPy Logistic Regression
+    model = get_trained_model()
+    probs = model.predict_proba(matrix)
+    risk_scores = np.round(probs * 100.0, 1)
 
-    weights = np.array([0.25, 0.45, 0.30])
-    risk_scores = np.round((norm @ weights) * 100.0, 1)
-
+    # Estimate refactoring effort from raw structural complexity columns:
+    # col 0=loc, col 1=depth, col 2=params, col 5=mutable_defaults, col 6=bare_excepts, col 7=anti_patterns
     refactor_costs = np.round(
-        matrix[:, 0] * 0.5 + matrix[:, 1] * 2.0 + matrix[:, 2] * 3.0,
+        matrix[:, 0] * 0.4
+        + matrix[:, 1] * 1.8
+        + np.maximum(0.0, matrix[:, 2] - 3.0) * 1.5
+        + (matrix[:, 5] + matrix[:, 6] + matrix[:, 7]) * 2.0,
         1,
     )
 
