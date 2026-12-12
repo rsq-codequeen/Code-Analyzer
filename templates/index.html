@@ -83,6 +83,7 @@
           <button id="save-file-btn" type="button" class="btn-secondary">Save</button>
           <button id="export-report-btn" type="button" class="btn-secondary">Export Report</button>
           <button id="analyze-btn" type="button" class="btn-primary">Run Analysis</button>
+          <button id="show-steps-btn" type="button" class="btn-primary">Show Algorithm Steps</button>
         </div>
       </div>
 
@@ -378,6 +379,83 @@
   </div>
   <!-- End Preloader -->
 
+
+  <!-- Dedicated Animated Algorithm Walkthrough Modal -->
+  <div id="algo-modal-backdrop" class="algo-modal-backdrop" hidden>
+    <div class="algo-modal-window" role="dialog" aria-modal="true" aria-labelledby="algo-modal-title">
+      <!-- Top Header -->
+      <div class="algo-modal-header">
+        <div class="algo-modal-title-wrap">
+          <span class="algo-live-dot"></span>
+          <h2 id="algo-modal-title">Algorithm Execution Visualizer</h2>
+          <span id="modal-step-counter" class="modal-step-pill">Step 1 of 6</span>
+        </div>
+        <button id="modal-close-btn" type="button" class="modal-close-btn" aria-label="Close modal">&times;</button>
+      </div>
+
+      <!-- Animated 4-Stage Pipeline Bar -->
+      <div class="algo-pipeline-bar">
+        <div class="pipeline-node active" data-pipe="ast">1. AST Parse</div>
+        <div class="pipeline-connector"></div>
+        <div class="pipeline-node" data-pipe="rules">2. Issue &amp; Fix Scan</div>
+        <div class="pipeline-connector"></div>
+        <div class="pipeline-node" data-pipe="ml">3. NumPy Logistic Reg.</div>
+        <div class="pipeline-connector"></div>
+        <div class="pipeline-node" data-pipe="astar">4. A* Search Plan</div>
+      </div>
+
+      <!-- Progress Bar -->
+      <div class="modal-progress-track">
+        <div id="modal-progress-fill" class="modal-progress-fill" style="width: 16%;"></div>
+      </div>
+
+      <!-- Split Visual Body -->
+      <div class="algo-modal-body">
+        
+        <!-- Left: Animated Code Spotlight + Live Data Structure Visual -->
+        <div class="modal-code-pane">
+          <div class="modal-pane-label">
+            <span>SOURCE CODE SPOTLIGHT</span>
+            <span id="modal-active-line-badge" class="line-tag">Line 1</span>
+          </div>
+          <div id="modal-code-lines" class="modal-code-lines"></div>
+
+          <!-- Interactive Data Structure Simulator (Fills lower space) -->
+          <div class="modal-ds-panel">
+            <div class="modal-ds-header">
+              <span id="modal-ds-title">DATA STRUCTURE: ABSTRACT SYNTAX TREE</span>
+              <span id="modal-ds-tag" class="ds-type-badge">Tree Traversal</span>
+            </div>
+            <div id="modal-ds-stage" class="modal-ds-stage"></div>
+          </div>
+        </div>
+
+        <!-- Right: Animated Algorithm Card -->
+        <div class="modal-visual-pane">
+          <div id="modal-stage-badge" class="stage-badge ast">AST Scan</div>
+          <h3 id="modal-step-title" class="modal-step-heading">Parsing Python AST</h3>
+          <p id="modal-step-detail" class="modal-step-desc">
+            Converting source code into an Abstract Syntax Tree.
+          </p>
+
+          <div class="modal-math-card">
+            <div class="modal-math-label">LIVE COMPUTATION / STATE</div>
+            <pre id="modal-math-output" class="modal-math-output"></pre>
+          </div>
+        </div>
+      </div>
+
+      <!-- Footer Playback Controls -->
+      <div class="algo-modal-footer">
+        <button id="modal-restart-btn" type="button" class="btn-secondary">Restart</button>
+        <div class="modal-playback-group">
+          <button id="modal-prev-btn" type="button" class="btn-secondary">&larr; Previous</button>
+          <button id="modal-play-btn" type="button" class="btn-primary">Pause</button>
+          <button id="modal-next-btn" type="button" class="btn-secondary">Next &rarr;</button>
+        </div>
+      </div>
+    </div>
+  </div>
   <script>
     (() => {
       const curtain = document.getElementById("intro-curtain");
@@ -487,5 +565,8 @@
   </script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
   <script src="{{ url_for('static', filename='app.js') }}"></script>
+
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+  <script src="{{ url_for('static', filename='stepper.js') }}"></script>
 </body>
 </html>

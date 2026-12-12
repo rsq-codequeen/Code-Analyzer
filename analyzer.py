@@ -2,7 +2,7 @@ import ast
 import re
 import numpy as np
 
-from features import extract_function_features, max_nesting_depth
+from features import FEATURE_NAMES, extract_function_features, max_nesting_depth
 from ml_model import get_trained_model
 
 
@@ -87,13 +87,11 @@ def build_code_tree(code: str, filename: str = "target_script.py") -> dict:
 
 
 def _detect_manual_sum_loop(for_node: ast.For) -> tuple[str, str] | None:
-    """Return (target_var, iterable_src) if `for_node` is a simple 1-line sum loop."""
     if len(for_node.body) != 1 or not isinstance(for_node.target, ast.Name):
         return None
     loop_var = for_node.target.id
     body_item = for_node.body[0]
 
-    # Case 1: total += x
     if (
         isinstance(body_item, ast.AugAssign)
         and isinstance(body_item.op, ast.Add)
@@ -103,7 +101,6 @@ def _detect_manual_sum_loop(for_node: ast.For) -> tuple[str, str] | None:
     ):
         return body_item.target.id, ast.unparse(for_node.iter)
 
-    # Case 2: total = total + x  or  total = x + total
     if (
         isinstance(body_item, ast.Assign)
         and len(body_item.targets) == 1
@@ -123,12 +120,38 @@ def _detect_manual_sum_loop(for_node: ast.For) -> tuple[str, str] | None:
     return None
 
 
+def _nesting_chain(fn_node: ast.FunctionDef) -> list[str]:
+    """Return sample control-flow chain inside fn_node for the LIFO stack visual."""
+    block_types = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.With, ast.Try)
+    best_chain: list[str] = []
+
+    def dfs(node: ast.AST, chain: list[str]) -> None:
+        nonlocal best_chain
+        next_chain = list(chain)
+        if isinstance(node, block_types):
+            label = type(node).__name__
+            if isinstance(node, ast.If):
+                label = f"if {ast.unparse(node.test)[:18]}"
+            elif isinstance(node, ast.For):
+                label = f"for {ast.unparse(node.target)}"
+            next_chain.append(label)
+            if len(next_chain) > len(best_chain):
+                best_chain = next_chain
+        for child in ast.iter_child_nodes(node):
+            dfs(child, next_chain)
+
+    dfs(fn_node, [])
+    return best_chain
+
+
 def analyze_code(code: str) -> dict:
     discrepancies = []
     code_smells = []
     stdlib_hints = []
     applied_fixes = []
     fn_actions: dict[str, list[str]] = {}
+    fn_first_line: dict[str, int] = {}
+    trace: list[dict] = []
 
     def record_fn_action(fn_name: str, action: str) -> None:
         fn_actions.setdefault(fn_name, [])
@@ -138,63 +161,81 @@ def analyze_code(code: str) -> dict:
     try:
         parsed = ast.parse(code)
     except SyntaxError as exc:
-        fixed_code = code
-        lines = code.splitlines()
-        err_idx = (exc.lineno or 1) - 1
-        if 0 <= err_idx < len(lines) and "was never closed" in str(exc.msg):
-            pairs = {"(": ")", "[": "]", "{": "}"}
-            stack = []
-            for ch in lines[err_idx]:
-                if ch in pairs:
-                    stack.append(pairs[ch])
-                elif ch in pairs.values() and stack and stack[-1] == ch:
-                    stack.pop()
-            if stack:
-                lines[err_idx] = lines[err_idx] + "".join(reversed(stack))
-                candidate = "\n".join(lines) + ("\n" if code.endswith("\n") else "")
-                try:
-                    ast.parse(candidate)
-                    # Re-run full analysis on the bracket-repaired code!
-                    repaired_result = analyze_code(candidate)
-                    repaired_result["applied_fixes"].insert(
-                        0, f"Line {exc.lineno}: Auto-closed missing '{''.join(reversed(stack))}'."
-                    )
-                    repaired_result["discrepancies"].insert(
-                        0,
-                        {
-                            "title": f"Auto-closed bracket: {exc.msg}",
-                            "line": exc.lineno or 1,
-                            "detail": f"Inserted missing '{''.join(reversed(stack))}' at end of line {exc.lineno}.",
-                        },
-                    )
-                    return repaired_result
-                except SyntaxError:
-                    pass
-
+        err_line = exc.lineno or 1
+        trace.append({
+            "pipe": "ast",
+            "stage": "SyntaxError",
+            "stageClass": "issue",
+            "line": err_line,
+            "title": f"AST Parse Halted: {exc.msg}",
+            "detail": f"Python's parser encountered a syntax error on line {err_line} before tree construction could finish.",
+            "formula": f"ast.parse(code) -> SyntaxError at line {err_line}",
+            "ds": {
+                "title": "DATA STRUCTURE: PARSER TOKEN STACK",
+                "tag": "Syntax Halted",
+                "type": "kv",
+                "items": [
+                    {"key": "Error Type", "val": "SyntaxError", "status": "warn"},
+                    {"key": "Line", "val": f"L{err_line}", "status": "warn"},
+                ],
+            },
+        })
         return {
-            "corrected_code": fixed_code,
+            "corrected_code": code,
             "applied_fixes": [],
             "discrepancies": [
                 {
                     "title": f"SyntaxError: {exc.msg}",
-                    "line": exc.lineno or 1,
+                    "line": err_line,
                     "detail": "Fix syntax before running refactoring checks.",
                 }
             ],
             "code_smells": [],
             "stdlib_hints": [],
             "fn_actions": {},
+            "fn_lines": {},
+            "trace": trace,
         }
 
     lines = code.splitlines()
-    # Map each line number to its enclosing function name (if any)
     line_to_fn: dict[int, str] = {}
+    top_nodes = [{"label": "Module", "state": "active", "tip": "Root AST Module"}]
+
     for stmt in parsed.body:
-        if isinstance(stmt, ast.FunctionDef):
+        if isinstance(stmt, ast.Assign):
+            names = [t.id for t in stmt.targets if isinstance(t, ast.Name)]
+            lbl = ", ".join(names) if names else "Assign"
+            top_nodes.append({"label": f"Assign({lbl})", "state": "normal", "tip": f"Line {stmt.lineno}"})
+        elif isinstance(stmt, ast.FunctionDef):
+            fn_first_line[stmt.name] = stmt.lineno
             for ln in range(stmt.lineno, (stmt.end_lineno or stmt.lineno) + 1):
                 line_to_fn[ln] = stmt.name
+            is_risky = max_nesting_depth(stmt) >= 4 or any(
+                isinstance(d, (ast.List, ast.Dict, ast.Set)) for d in stmt.args.defaults
+            )
+            top_nodes.append({
+                "label": f"fn: {stmt.name}()",
+                "state": "error" if is_risky else "normal",
+                "tip": f"Line {stmt.lineno}",
+            })
 
-    # 1. Collect all defined variable/function/argument names
+    trace.append({
+        "pipe": "ast",
+        "stage": "AST Parse",
+        "stageClass": "ast",
+        "line": 1,
+        "title": "Abstract Syntax Tree Constructed",
+        "detail": f"Parsed {len(lines)} lines into {len(parsed.body)} top-level AST statements ({len(fn_first_line)} functions).",
+        "formula": f"ast.parse(code) -> {len(parsed.body)} top-level nodes | {len(fn_first_line)} FunctionDef(s)",
+        "ds": {
+            "title": "DATA STRUCTURE: ABSTRACT SYNTAX TREE",
+            "tag": "N-ary Tree",
+            "type": "tree",
+            "nodes": top_nodes[:6],
+        },
+    })
+
+    # 1. Collect defined names
     defined_names = set()
     for node in ast.walk(parsed):
         if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
@@ -204,7 +245,7 @@ def analyze_code(code: str) -> dict:
         elif isinstance(node, ast.arg):
             defined_names.add(node.arg)
 
-    # 2. Auto-fix variable case mismatches
+    # 2. Variable case mismatches
     for node in ast.walk(parsed):
         if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
             if node.id in defined_names:
@@ -225,7 +266,27 @@ def analyze_code(code: str) -> dict:
                 if node.lineno in line_to_fn:
                     record_fn_action(line_to_fn[node.lineno], f"Standardize variable casing ('{canonical}')")
 
-    # 3. Auto-fix bare `except:` -> `except Exception:`
+                trace.append({
+                    "pipe": "rules",
+                    "stage": "Auto-Fix",
+                    "stageClass": "fix",
+                    "line": node.lineno,
+                    "title": f"Case Mismatch Fixed: '{node.id}' -> '{canonical}'",
+                    "detail": f"Symbol table lookup matched Load('{node.id}') with defined '{canonical}' on line {node.lineno}.",
+                    "formula": f"Load('{node.id}').lower() == Store('{canonical}').lower() -> AUTO-FIXED",
+                    "ds": {
+                        "title": "DATA STRUCTURE: SYMBOL HASH SET",
+                        "tag": "O(1) Set Lookup",
+                        "type": "kv",
+                        "items": [
+                            {"key": f"Store: {canonical}", "val": "Canonical", "status": "match"},
+                            {"key": f"Load: {node.id}", "val": f"Line {node.lineno}", "status": "warn"},
+                            {"key": "Auto-Rewrite", "val": f"-> {canonical}", "status": "match"},
+                        ],
+                    },
+                })
+
+    # 3. Bare `except:` clauses
     for node in ast.walk(parsed):
         if isinstance(node, ast.ExceptHandler) and node.type is None:
             line_idx = node.lineno - 1
@@ -243,8 +304,26 @@ def analyze_code(code: str) -> dict:
             if node.lineno in line_to_fn:
                 record_fn_action(line_to_fn[node.lineno], "Catch specific exception types instead of bare except")
 
-    # 4. Function-level checks (nesting, parameters, mutable defaults, unused vars)
-    # Track line replacements for multi-line blocks (e.g., manual sum loops)
+            trace.append({
+                "pipe": "rules",
+                "stage": "Auto-Fix",
+                "stageClass": "fix",
+                "line": node.lineno,
+                "title": "Bare 'except:' Upgraded to 'except Exception:'",
+                "detail": f"ExceptHandler on line {node.lineno} had type=None, which traps KeyboardInterrupt/SystemExit.",
+                "formula": "ast.ExceptHandler(type=None) -> Rewritten to 'except Exception:'",
+                "ds": {
+                    "title": "DATA STRUCTURE: EXCEPTION HANDLER NODE",
+                    "tag": "AST Rewrite",
+                    "type": "kv",
+                    "items": [
+                        {"key": "Before", "val": "except:", "status": "warn"},
+                        {"key": "After", "val": "except Exception:", "status": "match"},
+                    ],
+                },
+            })
+
+    # 4. Function-level checks
     line_replacements: dict[int, tuple[int, list[str]]] = {}
 
     for stmt in parsed.body:
@@ -261,6 +340,31 @@ def analyze_code(code: str) -> dict:
             })
             record_fn_action(stmt.name, f"Flatten deep nesting (depth {depth}) with guard clauses")
 
+            chain = _nesting_chain(stmt)
+            stack_items = [
+                {
+                    "key": f"Level {i + 1}",
+                    "val": lbl,
+                    "status": "warn" if i + 1 >= 4 else "normal",
+                }
+                for i, lbl in enumerate(chain)
+            ]
+            trace.append({
+                "pipe": "rules",
+                "stage": "Code Smell",
+                "stageClass": "issue",
+                "line": stmt.lineno,
+                "title": f"Deep Nesting Detected in {stmt.name}()",
+                "detail": f"Control-flow recursion depth reached {depth} (threshold >= 4). Guard clauses recommended.",
+                "formula": f"max_nesting_depth({stmt.name}) = {depth} >= 4 -> Flagged Smell",
+                "ds": {
+                    "title": "DATA STRUCTURE: CONTROL-FLOW CALL STACK",
+                    "tag": f"Depth = {depth} (LIFO)",
+                    "type": "kv",
+                    "items": stack_items,
+                },
+            })
+
         # 4b. Too many parameters
         param_count = len(stmt.args.args)
         if param_count >= 5:
@@ -271,7 +375,7 @@ def analyze_code(code: str) -> dict:
             })
             record_fn_action(stmt.name, f"Group {param_count} parameters into a config object")
 
-        # 4c. Mutable default arguments (e.g., def f(items=[]):)
+        # 4c. Mutable defaults
         n_args = len(stmt.args.args)
         n_defs = len(stmt.args.defaults)
         for idx, default_node in enumerate(stmt.args.defaults):
@@ -285,7 +389,6 @@ def analyze_code(code: str) -> dict:
                     lines[def_line_idx],
                     count=1,
                 )
-                # Insert `if arg is None: arg = []` right after def line
                 body_indent = " " * (stmt.body[0].col_offset if stmt.body else stmt.col_offset + 4)
                 guard_lines = [
                     f"{body_indent}if {arg_name} is None:",
@@ -301,6 +404,25 @@ def analyze_code(code: str) -> dict:
                     "detail": "Default lists/dicts persist across calls. Use None and initialize inside the function.",
                 })
                 record_fn_action(stmt.name, f"Replace mutable default '{arg_name}'")
+
+                trace.append({
+                    "pipe": "rules",
+                    "stage": "Auto-Fix",
+                    "stageClass": "fix",
+                    "line": stmt.lineno,
+                    "title": f"Mutable Default Guarded: {arg_name}={empty_literal}",
+                    "detail": f"Replaced shared mutable default in {stmt.name}() with None and inserted a safe runtime initialization.",
+                    "formula": f"def {stmt.name}(..., {arg_name}={empty_literal}) -> {arg_name}=None + guard",
+                    "ds": {
+                        "title": "DATA STRUCTURE: FUNCTION SIGNATURE ARGS",
+                        "tag": "AST Default Guard",
+                        "type": "kv",
+                        "items": [
+                            {"key": "Unsafe Default", "val": f"{arg_name}={empty_literal}", "status": "warn"},
+                            {"key": "Safe Guard", "val": f"if {arg_name} is None:", "status": "match"},
+                        ],
+                    },
+                })
 
         # 4d. Unused local variables
         assigned_vars: dict[str, int] = {}
@@ -321,12 +443,11 @@ def analyze_code(code: str) -> dict:
                 })
                 record_fn_action(stmt.name, f"Remove unused variable '{var_name}'")
 
-    # 5. Loop checks across the file: manual sum() & range(len(...))
+    # 5. Loop checks
     for node in ast.walk(parsed):
         if isinstance(node, ast.For):
             owner_fn = line_to_fn.get(node.lineno)
 
-            # 5a. range(len(seq)) anti-pattern
             if (
                 isinstance(node.iter, ast.Call)
                 and isinstance(node.iter.func, ast.Name)
@@ -345,7 +466,6 @@ def analyze_code(code: str) -> dict:
                 if owner_fn:
                     record_fn_action(owner_fn, f"Replace range(len({seq_name})) with enumerate()")
 
-            # 5b. Manual sum loop (auto-fixable when single-line)
             sum_match = _detect_manual_sum_loop(node)
             if sum_match:
                 target_var, iter_src = sum_match
@@ -367,7 +487,26 @@ def analyze_code(code: str) -> dict:
                 if owner_fn:
                     record_fn_action(owner_fn, f"Use built-in sum({iter_src})")
 
-    # Rebuild final lines applying any multi-line replacements cleanly
+                trace.append({
+                    "pipe": "rules",
+                    "stage": "Stdlib Rewrite",
+                    "stageClass": "fix",
+                    "line": node.lineno,
+                    "title": f"Manual Loop Replaced with sum({iter_src})",
+                    "detail": f"Detected single-line accumulation into '{target_var}' on line {node.lineno}. Rewritten to built-in sum().",
+                    "formula": f"for ... in {iter_src}: {target_var} += ...  ==>  {target_var} += sum({iter_src})",
+                    "ds": {
+                        "title": "DATA STRUCTURE: AST SUBTREE REWRITE",
+                        "tag": "Pattern Match",
+                        "type": "tree",
+                        "nodes": [
+                            {"label": f"For({iter_src})", "state": "normal", "tip": f"Line {node.lineno}"},
+                            {"label": f"Add({target_var})", "state": "error", "tip": "Manual loop"},
+                            {"label": f"sum({iter_src})", "state": "active", "tip": "C-optimized builtin"},
+                        ],
+                    },
+                })
+
     final_lines = []
     idx = 0
     while idx < len(lines):
@@ -388,11 +527,12 @@ def analyze_code(code: str) -> dict:
         "code_smells": code_smells,
         "stdlib_hints": stdlib_hints,
         "fn_actions": fn_actions,
+        "fn_lines": fn_first_line,
+        "trace": trace,
     }
 
 
 def compute_function_metrics(code: str) -> dict:
-    """Compute NumPy AST features, ML-predicted risk scores (0-100%), and refactor costs."""
     try:
         parsed = ast.parse(code)
     except SyntaxError:
@@ -400,14 +540,17 @@ def compute_function_metrics(code: str) -> dict:
             "functions": [],
             "risk_scores": np.array([]),
             "refactor_costs": np.array([]),
+            "ml_trace": [],
         }
 
     fn_names = []
+    fn_lines = []
     feature_rows = []
 
     for stmt in parsed.body:
         if isinstance(stmt, ast.FunctionDef):
             fn_names.append(stmt.name)
+            fn_lines.append(stmt.lineno)
             feature_rows.append(extract_function_features(stmt))
 
     if not feature_rows:
@@ -415,18 +558,14 @@ def compute_function_metrics(code: str) -> dict:
             "functions": [],
             "risk_scores": np.array([]),
             "refactor_costs": np.array([]),
+            "ml_trace": [],
         }
 
-    # Shape: (num_functions, 8)
     matrix = np.vstack(feature_rows)
-
-    # Predict bug/refactor probability using from-scratch NumPy Logistic Regression
     model = get_trained_model()
     probs = model.predict_proba(matrix)
     risk_scores = np.round(probs * 100.0, 1)
 
-    # Estimate refactoring effort from raw structural complexity columns:
-    # col 0=loc, col 1=depth, col 2=params, col 5=mutable_defaults, col 6=bare_excepts, col 7=anti_patterns
     refactor_costs = np.round(
         matrix[:, 0] * 0.4
         + matrix[:, 1] * 1.8
@@ -435,8 +574,34 @@ def compute_function_metrics(code: str) -> dict:
         1,
     )
 
+    short_labels = ["LOC", "Depth", "Params", "Branch", "Loops", "MutDef", "BareEx", "Smells"]
+    ml_trace = []
+    for name, line_no, vec, prob_pct, cost_val in zip(fn_names, fn_lines, matrix, risk_scores, refactor_costs):
+        vec_cells = [
+            {"name": lbl, "val": int(val)}
+            for lbl, val in zip(short_labels, vec)
+        ]
+        vec_str = ", ".join(str(int(v)) for v in vec)
+        ml_trace.append({
+            "pipe": "ml",
+            "stage": "NumPy ML",
+            "stageClass": "ml",
+            "line": line_no,
+            "title": f"Logistic Regression Risk for {name}(): {prob_pct}%",
+            "detail": f"Extracted 8-feature NumPy vector for {name}() and evaluated σ((X - μ)/σ · w + b).",
+            "formula": f"X = [{vec_str}]\nσ(z) = {prob_pct}% Bug Risk | Refactor Cost = {cost_val}",
+            "ds": {
+                "title": f"DATA STRUCTURE: NUMPY VECTOR ({name})",
+                "tag": "np.ndarray (1×8)",
+                "type": "vector",
+                "prob": float(prob_pct),
+                "features": vec_cells,
+            },
+        })
+
     return {
         "functions": fn_names,
         "risk_scores": risk_scores,
         "refactor_costs": refactor_costs,
+        "ml_trace": ml_trace,
     }

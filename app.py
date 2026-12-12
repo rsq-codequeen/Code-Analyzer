@@ -28,6 +28,7 @@ def api_analyze():
     risks = metrics.get("risk_scores", [])
     costs = metrics.get("refactor_costs", [])
     fn_actions = analysis.get("fn_actions", {})
+    fn_lines = analysis.get("fn_lines", {})
 
     planner_issues = []
     for idx, fn_name in enumerate(fn_names):
@@ -35,13 +36,13 @@ def api_analyze():
         cost_val = float(costs[idx]) if idx < len(costs) else 3.0
         actions = fn_actions.get(fn_name, [])
 
-        # Include functions that either have specific detected issues OR >= 50% ML risk
         if not actions and risk_val < 50.0:
             continue
 
         action_text = "; ".join(actions) if actions else "Decompose function to reduce ML-predicted complexity risk"
         planner_issues.append({
             "id": f"fn_{idx}",
+            "line": fn_lines.get(fn_name, 1),
             "target": f"fn: {fn_name}() [ML Risk {risk_val}%]",
             "action": action_text,
             "cost": cost_val,
@@ -50,6 +51,13 @@ def api_analyze():
 
     search_result = plan_refactoring_astar(planner_issues)
     charts = build_metric_charts(fn_names, risks, costs)
+
+    # Combine AST/rule trace + NumPy ML trace + A* Search priority queue trace
+    full_trace = (
+        analysis.get("trace", [])
+        + metrics.get("ml_trace", [])
+        + search_result.get("trace", [])
+    )
 
     try:
         parsed = ast.parse(code)
@@ -85,6 +93,7 @@ def api_analyze():
         "tree": tree,
         "search": search_result,
         "charts": charts,
+        "trace": full_trace,
     })
 
 
