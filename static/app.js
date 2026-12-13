@@ -529,9 +529,61 @@ function hideBigCodeTooltip() {
   if (bigTooltip) bigTooltip.hidden = true;
 }
 
-// --- API Call ---
+
+const emptyInputModal = document.getElementById("empty-input-modal");
+const emptyInputModalMessage = document.getElementById("empty-input-modal-message");
+const emptyInputOkBtn = document.getElementById("empty-input-ok-btn");
+
+function closeEmptyInputPopup() {
+  if (emptyInputModal) {
+    emptyInputModal.hidden = true;
+  }
+  document.removeEventListener("keydown", handleEmptyInputKeydown);
+  if (codeEditor) codeEditor.focus();
+}
+
+function handleEmptyInputKeydown(e) {
+  if (e.key === "Escape" || e.key === "Enter") {
+    e.preventDefault();
+    closeEmptyInputPopup();
+  }
+}
+
+function showEmptyInputPopup(
+  message = "No input code detected. Please write or upload code before clicking Run Analysis."
+) {
+  if (!emptyInputModal) {
+    alert(message);
+    return;
+  }
+  if (emptyInputModalMessage) {
+    emptyInputModalMessage.textContent = message;
+  }
+  emptyInputModal.hidden = false;
+  document.addEventListener("keydown", handleEmptyInputKeydown);
+  if (emptyInputOkBtn) emptyInputOkBtn.focus();
+}
+
+if (emptyInputOkBtn) {
+  emptyInputOkBtn.addEventListener("click", closeEmptyInputPopup);
+}
+
+if (emptyInputModal) {
+  emptyInputModal.addEventListener("click", (e) => {
+    if (e.target === emptyInputModal) {
+      closeEmptyInputPopup();
+    }
+  });
+}
 
 async function runAnalysis() {
+  const rawCode = codeEditor ? codeEditor.value : "";
+  if (!rawCode.trim()) {
+    if (statusPill) statusPill.textContent = "No input";
+    showEmptyInputPopup("No input code detected. Please write or upload code before clicking Run Analysis.");
+    return;
+  }
+
   const preloaderStartedAt = Date.now();
   showAnalyzerPreloader();
   if (statusPill) statusPill.textContent = "Analyzing...";
@@ -541,7 +593,7 @@ async function runAnalysis() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        code: codeEditor ? codeEditor.value : "",
+        code: rawCode,
         filename: currentFileName,
       }),
     });
@@ -590,6 +642,15 @@ async function runAnalysis() {
 // --- PDF Export ---
 
 function exportPdfReport() {
+  const hasCode = Boolean(codeEditor && codeEditor.value.trim());
+  if (!latestAnalysisData || !hasCode) {
+    if (statusPill) statusPill.textContent = "No report";
+    showEmptyInputPopup(
+      "No report available because analysis hasn't been run yet. Please enter or upload code and click Run Analysis first."
+    );
+    return;
+  }
+
   const jsPDFConstructor = window.jspdf?.jsPDF;
   if (!jsPDFConstructor) {
     alert("PDF library failed to load.");
@@ -695,7 +756,6 @@ function exportPdfReport() {
   const safeBaseName = (currentFileName || "report").replace(/\.[^.]+$/, "");
   doc.save(`${safeBaseName}_analysis_report.pdf`);
 }
-
 // --- Event Listeners ---
 
 document.querySelectorAll(".view-tab[data-view]").forEach((tab) => {
