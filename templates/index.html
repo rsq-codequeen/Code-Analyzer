@@ -79,8 +79,6 @@
         </div>
 
         <div class="editor-actions">
-          <span id="file-save-status" class="save-status saved">Saved</span>
-          <button id="save-file-btn" type="button" class="btn-secondary">Save</button>
           <button id="export-report-btn" type="button" class="btn-secondary">Export Report</button>
           <button id="analyze-btn" type="button" class="btn-primary">Run Analysis</button>
           <button id="show-steps-btn" type="button" class="btn-primary-one">Show Algorithm Steps</button>
@@ -379,6 +377,29 @@
   </div>
   <!-- End Preloader -->
 
+
+  <!-- Empty Input Modal -->
+  <div
+    id="empty-input-modal"
+    class="empty-input-modal"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="empty-input-modal-title"
+    hidden
+  >
+    <div class="empty-input-card">
+      <div class="empty-input-header">
+        <span class="empty-input-dot" aria-hidden="true"></span>
+        <h3 id="empty-input-modal-title" class="empty-input-title">No Input</h3>
+      </div>
+      <p id="empty-input-modal-message" class="empty-input-message">
+        No input code detected. Please write or upload code before clicking Run Analysis.
+      </p>
+      <div class="empty-input-actions">
+        <button id="empty-input-ok-btn" type="button" class="btn-primary">OK</button>
+      </div>
+    </div>
+  </div>
 
   <!-- Dedicated Animated Algorithm Walkthrough Modal -->
   <div id="algo-modal-backdrop" class="algo-modal-backdrop" hidden>
