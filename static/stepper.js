@@ -313,6 +313,15 @@
   }
 
   function openModal() {
+     const hasCode = Boolean(codeEditor && codeEditor.value.trim());
+  const message =
+    "No algorithm steps available yet. Please enter code and run analysis first.";
+
+  if (!hasCode || !latestAnalysisData) {
+    if (statusPill) statusPill.textContent = "No steps";
+    showEmptyInputPopup(message);
+    return;
+  }
     if (!modalBackdrop) return;
     const liveTrace =
       typeof latestAnalysisData !== "undefined" && latestAnalysisData?.trace?.length
