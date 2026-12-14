@@ -52,7 +52,7 @@ def api_analyze():
     search_result = plan_refactoring_astar(planner_issues)
     charts = build_metric_charts(fn_names, risks, costs)
 
-    # Combine AST/rule trace + NumPy ML trace + A* Search priority queue trace
+   
     full_trace = (
         analysis.get("trace", [])
         + metrics.get("ml_trace", [])
