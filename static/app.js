@@ -452,8 +452,8 @@ function drawTree() {
   ctx.clearRect(0, 0, width, baseHeight);
   if (!positionedNodes.length) return;
 
-  ctx.strokeStyle = "#484f58";
-  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = "#BFA8A2";
+  ctx.lineWidth = 1.5;
   positionedNodes.forEach((parent) => {
     parent.children.forEach((child) => {
       ctx.beginPath();
@@ -466,10 +466,10 @@ function drawTree() {
   positionedNodes.forEach((node) => {
     ctx.beginPath();
     ctx.arc(node.x, node.y, node.r, 0, Math.PI * 2);
-    ctx.fillStyle = node.hasError ? "#f85149" : "#58a6ff";
+    ctx.fillStyle = node.hasError ? "#B8323A" : "#3B3B5E";
     ctx.fill();
     ctx.lineWidth = 2;
-    ctx.strokeStyle = node.hasError ? "#ffa198" : "#9ecbff";
+    ctx.strokeStyle = node.hasError ? "#D5B0B0" : "#1A1D46";
     ctx.stroke();
   });
 
