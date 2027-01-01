@@ -214,8 +214,12 @@
             <button id="open-ml-viz-btn" type="button" class="ml-viz-trigger-btn">
               ▶ Visualize Selection
             </button>
+            <button id="toggle-forward-pass-btn" type="button" class="ml-viz-trigger-btn" aria-expanded="false" aria-controls="nn-perf-visualizer">
+              Show forward pass
+            </button>
           </div>
         </div>
+        <div id="nn-perf-visualizer" class="forward-pass-host" hidden></div>
         <div id="perf-table-wrap" style="overflow-x: auto; padding: 8px 12px;"></div>
         <div class="chart-box">
           <div class="chart-title">Confusion Matrix</div>
@@ -481,6 +485,8 @@
           <p id="modal-step-detail" class="modal-step-desc">
             Converting source code into an Abstract Syntax Tree.
           </p>
+
+          <div id="nn-modal-visualizer" class="forward-pass-host" hidden></div>
 
           <div class="modal-math-card">
             <div class="modal-math-label">LIVE COMPUTATION / STATE</div>

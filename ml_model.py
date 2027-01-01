@@ -143,6 +143,19 @@ def get_trained_model() -> SklearnModelWrapper:
     return train_and_evaluate()
 
 
+def get_training_feature_medians(feature_count: int) -> np.ndarray | None:
+    if not os.path.exists(DATA_PATH):
+        return None
+
+    raw = np.loadtxt(DATA_PATH, delimiter=",", skiprows=1, ndmin=2)
+    if raw.shape[1] != feature_count + 1:
+        raise ValueError(
+            f"Expected {feature_count} training features and one label in {DATA_PATH}; "
+            f"found {raw.shape[1]} columns."
+        )
+    return np.median(raw[:, :-1], axis=0)
+
+
 def get_model_metrics() -> dict:
     if not os.path.exists(METRICS_PATH):
         train_and_evaluate()

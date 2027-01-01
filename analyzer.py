@@ -3,7 +3,7 @@ import re
 import numpy as np
 
 from features import FEATURE_NAMES, extract_function_features, max_nesting_depth
-from ml_model import get_trained_model
+from ml_model import get_trained_model, get_training_feature_medians
 
 
 def _slice_lines(lines: list[str], node: ast.AST) -> str:
@@ -620,6 +620,7 @@ def compute_function_metrics(code: str) -> dict:
     model = get_trained_model()
     probs = model.predict_proba(matrix)
     risk_scores = np.round(probs * 100.0, 1)
+    feature_medians = get_training_feature_medians(matrix.shape[1])
 
     refactor_costs = np.round(
         matrix[:, 0] * 0.4
@@ -636,20 +637,45 @@ def compute_function_metrics(code: str) -> dict:
             {"name": lbl, "val": int(val)}
             for lbl, val in zip(short_labels, vec)
         ]
+        explanation = None
+        if feature_medians is not None:
+            what_if_matrix = np.repeat(vec[np.newaxis, :], len(vec), axis=0)
+            feature_indexes = np.arange(len(vec))
+            what_if_matrix[feature_indexes, feature_indexes] = feature_medians
+            what_if_risks = np.round(model.predict_proba(what_if_matrix) * 100.0, 1)
+            explanation = {
+                "method": "one-feature-at-a-time counterfactual",
+                "baseline_source": "Per-feature median in training_data.csv",
+                "features": [
+                    {
+                        "name": label,
+                        "observed_value": int(vec[index]),
+                        "baseline_value": round(float(feature_medians[index]), 2),
+                        "counterfactual_risk_pct": float(what_if_risks[index]),
+                        "delta_pp": round(float(what_if_risks[index] - prob_pct), 1),
+                    }
+                    for index, label in enumerate(short_labels)
+                ],
+            }
         vec_str = ", ".join(str(int(v)) for v in vec)
         ml_trace.append({
             "pipe": "ml",
             "stage": "NumPy ML",
             "stageClass": "ml",
             "line": line_no,
-            "title": f"Logistic Regression Risk for {name}(): {prob_pct}%",
-            "detail": f"Extracted 8-feature NumPy vector for {name}() and evaluated σ((X - μ)/σ · w + b).",
-            "formula": f"X = [{vec_str}]\nσ(z) = {prob_pct}% Bug Risk | Refactor Cost = {cost_val}",
+            "function": name,
+            "bug_risk_pct": float(prob_pct),
+            "explanation": explanation,
+            "title": f"{model.name} Risk for {name}(): {prob_pct}%",
+            "detail": f"Evaluated the extracted 8-feature NumPy vector for {name}() with {model.name}. Internal model activations and weights are not exposed in this trace.",
+            "formula": f"X = [{vec_str}]\nPredicted bug risk = {prob_pct}% | Refactor Cost = {cost_val}",
             "ds": {
                 "title": f"DATA STRUCTURE: NUMPY VECTOR ({name})",
                 "tag": "np.ndarray (1×8)",
                 "type": "vector",
                 "prob": float(prob_pct),
+                "function": name,
+                "bug_risk_pct": float(prob_pct),
                 "features": vec_cells,
             },
         })

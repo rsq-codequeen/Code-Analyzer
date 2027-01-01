@@ -14,6 +14,7 @@
   const modalDsTitle = document.getElementById("modal-ds-title");
   const modalDsTag = document.getElementById("modal-ds-tag");
   const modalDsStage = document.getElementById("modal-ds-stage");
+  const modalForwardPass = document.getElementById("nn-modal-visualizer");
 
   const modalRestartBtn = document.getElementById("modal-restart-btn");
   const modalPrevBtn = document.getElementById("modal-prev-btn");
@@ -232,7 +233,7 @@
         <div class="ds-vec-row">${vecHtml}</div>
         <div class="ds-prob-bar-wrap">
           <div class="ds-prob-label">
-            <span>Sigmoid Risk Score σ(z)</span>
+            <span>Model-predicted bug risk</span>
             <strong>${prob}%</strong>
           </div>
           <div class="ds-prob-track">
@@ -288,6 +289,20 @@
     updatePipelineBar(step.pipe || "ast");
     renderCodePane(step.line || 1, step.stageClass || "ast");
     renderDataStructure(step.ds);
+    if (modalForwardPass) {
+      const isMlStage = step.pipe === "ml";
+      modalForwardPass.hidden = !isMlStage;
+      if (isMlStage && typeof window.renderForwardPassVisualization === "function") {
+        const mlTrace = Array.isArray(latestAnalysisData?.trace)
+          ? latestAnalysisData.trace.filter((item) => item?.pipe === "ml")
+          : [];
+        window.renderForwardPassVisualization(
+          modalForwardPass,
+          mlTrace,
+          step.ds?.function || ""
+        );
+      }
+    }
   }
 
   function stopPlayback() {
@@ -328,7 +343,17 @@
         ? latestAnalysisData.trace
         : null;
 
-    activeSteps = liveTrace || DUMMY_ALGO_TRACE;
+    activeSteps = liveTrace?.length
+      ? liveTrace
+      : [{
+          pipe: "ml",
+          stage: "ML Trace",
+          stageClass: "ml",
+          title: "Forward-pass trace unavailable",
+          detail: "No analyzer trace was returned. Run analysis on code containing at least one top-level function.",
+          formula: "No ml_trace records available.",
+          ds: null,
+        }];
     modalBackdrop.hidden = false;
     renderModalStep(0);
     startPlayback();

@@ -1362,6 +1362,213 @@ button {
   line-height: 1.45;
 }
 
+.forward-pass-host {
+  width: 100%;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--alabaster);
+  color: var(--midnight-navy);
+}
+
+.forward-pass-host[hidden] {
+  display: none;
+}
+
+.forward-pass-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.8rem;
+}
+
+.forward-pass-select-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.72rem;
+  color: var(--slate-indigo);
+}
+
+.forward-pass-select {
+  max-width: 180px;
+  padding: 4px 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: #fff;
+  color: var(--midnight-navy);
+  font: inherit;
+}
+
+.forward-pass-function {
+  color: var(--slate-indigo);
+  font-family: var(--font-code);
+  font-size: 0.72rem;
+}
+
+.forward-pass-note,
+.forward-pass-empty {
+  margin: 6px 0 4px;
+  color: var(--text-muted);
+  font-size: 0.66rem;
+  line-height: 1.4;
+}
+
+.forward-pass-empty {
+  margin: 0;
+}
+
+.forward-pass-svg {
+  display: block;
+  width: 100%;
+  max-height: 250px;
+  overflow: visible;
+}
+
+.forward-pass-column-label {
+  fill: var(--slate-indigo);
+  font: 700 9px var(--font-ui);
+  letter-spacing: 0.04em;
+}
+
+.forward-pass-edge {
+  fill: none;
+  stroke: var(--border-strong);
+  stroke-width: 1.1;
+}
+
+.forward-pass-signal {
+  fill: var(--midnight-navy);
+  pointer-events: none;
+}
+
+.forward-pass-input circle,
+.forward-pass-hidden circle,
+.forward-pass-output circle {
+  stroke: var(--midnight-navy);
+  stroke-width: 1.5;
+  fill: var(--dusty-rose);
+}
+
+.forward-pass-input {
+  cursor: pointer;
+  outline: none;
+}
+
+.forward-pass-input:focus circle,
+.forward-pass-input:hover circle {
+  stroke: var(--amber);
+  stroke-width: 2.5;
+}
+
+.forward-pass-input-label,
+.forward-pass-raw {
+  fill: var(--midnight-navy);
+  font: 10px var(--font-code);
+}
+
+.forward-pass-raw {
+  fill: var(--text-muted);
+}
+
+.forward-pass-hidden text,
+.forward-pass-output text {
+  fill: var(--midnight-navy);
+  font: 700 8px var(--font-ui);
+  text-anchor: middle;
+}
+
+.forward-pass-output .forward-pass-risk-value {
+  font: 700 10px var(--font-code);
+}
+
+.forward-pass-detail {
+  min-height: 24px;
+  padding: 5px 7px;
+  border-radius: 5px;
+  background: var(--bg-panel);
+  color: var(--midnight-navy);
+  font: 0.68rem var(--font-code);
+}
+
+.forward-pass-detail strong {
+  color: var(--slate-indigo);
+}
+
+.risk-explanation {
+  margin-top: 8px;
+  border-top: 1px solid var(--border);
+  color: var(--midnight-navy);
+}
+
+.risk-explanation summary {
+  padding: 7px 0 2px;
+  color: var(--midnight-navy);
+  cursor: pointer;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.risk-explanation-note {
+  margin: 5px 0 8px;
+  color: var(--text-muted);
+  font-size: 0.66rem;
+  line-height: 1.45;
+}
+
+.risk-explanation-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.risk-explanation-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.64rem;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.risk-explanation-table caption {
+  padding: 4px 0;
+  color: var(--text-muted);
+  text-align: left;
+}
+
+.risk-explanation-table th,
+.risk-explanation-table td {
+  padding: 4px 5px;
+  border-bottom: 1px solid var(--border);
+}
+
+.risk-explanation-table thead th {
+  color: var(--slate-indigo);
+  font-weight: 700;
+}
+
+.risk-explanation-table tbody th {
+  color: var(--midnight-navy);
+  font-weight: 600;
+}
+
+.risk-change-up {
+  color: var(--coral);
+  font-weight: 700;
+}
+
+.risk-change-down {
+  color: var(--teal);
+  font-weight: 700;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .forward-pass-signal {
+    display: none;
+  }
+}
+
 /* Footer Controls */
 .algo-modal-footer {
   display: flex;

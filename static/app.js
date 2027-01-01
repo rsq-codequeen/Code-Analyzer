@@ -61,6 +61,8 @@ let positionedNodes = [];
 let currentFileName = "untitled.py";
 let activeCustomKey = null;
 let latestAnalysisData = null;
+let latestMlTrace = [];
+let forwardPassRenderId = 0;
 
 function escapeHtml(text) {
   return String(text ?? "")
@@ -69,6 +71,201 @@ function escapeHtml(text) {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
 }
+
+function renderForwardPassVisualization(container, trace, preferredFunction = "") {
+  if (!container) return;
+  const records = (Array.isArray(trace) ? trace : []).filter(
+    (item) => item && item.pipe === "ml" && Array.isArray(item.ds?.features)
+  );
+  if (!records.length) {
+    container.innerHTML = `
+      <div class="forward-pass-empty">
+        Run analysis on code with at least one top-level function to see its feature vector and predicted risk.
+      </div>`;
+    return;
+  }
+
+  const functionName = (record) =>
+    String(record.function || record.ds?.function || record.title?.match(/Risk for (.+?)\(\):/)?.[1] || "function");
+  const initialIndex = Math.max(0, records.findIndex((record) => functionName(record) === preferredFunction));
+  const renderRecord = (recordIndex) => {
+    const record = records[recordIndex] || records[0];
+    const features = record.ds.features.slice(0, 8).map((feature, index) => ({
+      name: String(feature?.name || `Feature ${index + 1}`),
+      raw: Number.isFinite(Number(feature?.val)) ? Number(feature.val) : 0,
+    }));
+    while (features.length < 8) {
+      features.push({ name: `Feature ${features.length + 1}`, raw: 0 });
+    }
+
+    const maxima = features.map((_, featureIndex) =>
+      records.reduce((maximum, item) => {
+        const value = Number(item.ds.features[featureIndex]?.val);
+        return Math.max(maximum, Number.isFinite(value) ? value : 0);
+      }, 0)
+    );
+    const normalized = features.map((feature, index) =>
+      maxima[index] > 0 ? Math.max(0, Math.min(1, feature.raw / maxima[index])) : 0
+    );
+    const summaries = [
+      [0, 1], [2, 3], [4, 5], [6, 7], [0, 3, 4], [1, 5, 7],
+    ].map((indices) => indices.reduce((total, index) => total + normalized[index], 0) / indices.length);
+    const scoreValue = Number(record.bug_risk_pct ?? record.ds.bug_risk_pct ?? record.ds.prob);
+    const risk = Number.isFinite(scoreValue) ? Math.max(0, Math.min(100, scoreValue)) : null;
+    const renderId = `forward-pass-${++forwardPassRenderId}`;
+
+    const inputX = 132;
+    const hiddenX = 416;
+    const outputX = 675;
+    const inputY = features.map((_, index) => 38 + index * 30);
+    const hiddenY = summaries.map((_, index) => 51 + index * 38);
+    const edges = [];
+    inputY.forEach((y, inputIndex) => {
+      hiddenY.forEach((targetY, hiddenIndex) => {
+        edges.push({
+          fromX: inputX + 11, fromY: y, toX: hiddenX - 14, toY: targetY,
+          activation: (normalized[inputIndex] + summaries[hiddenIndex]) / 2,
+        });
+      });
+    });
+    hiddenY.forEach((y, hiddenIndex) => {
+      edges.push({
+        fromX: hiddenX + 14, fromY: y, toX: outputX - 25, toY: 145,
+        activation: (summaries[hiddenIndex] + (risk === null ? 0 : risk / 100)) / 2,
+      });
+    });
+
+    const selector = records.length > 1
+      ? `<label class="forward-pass-select-label">Function
+          <select class="forward-pass-select" aria-label="Select function for forward-pass visualization">
+            ${records.map((item, index) => `
+              <option value="${index}" ${index === recordIndex ? "selected" : ""}>${escapeHtml(functionName(item))}</option>
+            `).join("")}
+          </select>
+        </label>`
+      : `<span class="forward-pass-function">${escapeHtml(functionName(record))}()</span>`;
+
+    const edgeSvg = edges.map((edge, index) => {
+      const pathId = `${renderId}-edge-${index}`;
+      const pathData = `M ${edge.fromX} ${edge.fromY} L ${edge.toX} ${edge.toY}`;
+      return `
+        <path id="${pathId}" class="forward-pass-edge" d="${pathData}" style="opacity:${0.12 + edge.activation * 0.58}"></path>
+        <circle class="forward-pass-signal" r="2.6" style="opacity:${0.2 + edge.activation * 0.8}">
+          <animateMotion dur="1.45s" begin="${(index % 12) * 0.09}s" repeatCount="indefinite">
+            <mpath href="#${pathId}"></mpath>
+          </animateMotion>
+        </circle>`;
+    }).join("");
+
+    const inputNodes = features.map((feature, index) => `
+      <g class="forward-pass-node forward-pass-input" data-feature-index="${index}" tabindex="0" role="button"
+        aria-label="${escapeHtml(feature.name)} raw feature count ${feature.raw}, display-scaled activation ${Math.round(normalized[index] * 100)} percent">
+        <title>${escapeHtml(feature.name)}: raw count ${feature.raw}</title>
+        <text class="forward-pass-input-label" x="7" y="${inputY[index] + 4}">${escapeHtml(feature.name)}</text>
+        <circle cx="${inputX}" cy="${inputY[index]}" r="10" style="fill-opacity:${0.18 + normalized[index] * 0.78}"></circle>
+        <text class="forward-pass-raw" x="${inputX + 17}" y="${inputY[index] + 4}">${escapeHtml(feature.raw)}</text>
+      </g>`).join("");
+    const hiddenNodes = summaries.map((activation, index) => `
+      <g class="forward-pass-hidden" aria-label="Display-only feature summary ${index + 1}, ${Math.round(activation * 100)} percent">
+        <title>Display-only summary node ${index + 1}</title>
+        <circle cx="${hiddenX}" cy="${hiddenY[index]}" r="13" style="fill-opacity:${0.18 + activation * 0.78}"></circle>
+        <text x="${hiddenX}" y="${hiddenY[index] + 3}">H${index + 1}</text>
+      </g>`).join("");
+    const riskOpacity = risk === null ? 0.18 : 0.18 + (risk / 100) * 0.78;
+    const explanation = record.explanation;
+    const whatIfRows = Array.isArray(explanation?.features)
+      ? [...explanation.features]
+          .filter((item) => Number.isFinite(Number(item.delta_pp)))
+          .sort((left, right) => Math.abs(Number(right.delta_pp)) - Math.abs(Number(left.delta_pp)))
+          .map((item) => {
+            const delta = Number(item.delta_pp);
+            const deltaText = `${delta > 0 ? "+" : ""}${delta.toFixed(1)} pp`;
+            return `
+              <tr>
+                <th scope="row">${escapeHtml(item.name)}</th>
+                <td>${escapeHtml(item.observed_value)}</td>
+                <td>${escapeHtml(item.baseline_value)}</td>
+                <td>${escapeHtml(item.counterfactual_risk_pct)}%</td>
+                <td class="${delta > 0 ? "risk-change-up" : delta < 0 ? "risk-change-down" : ""}">${deltaText}</td>
+              </tr>`;
+          }).join("")
+      : "";
+    const explanationContent = whatIfRows
+      ? `
+        <p class="risk-explanation-note">
+          Each row changes only that feature to its ${escapeHtml(explanation.baseline_source || "reference value")}; all other features stay unchanged. The change is a model what-if, not proof of cause, and rows do not add up.
+        </p>
+        <div class="risk-explanation-table-wrap">
+          <table class="risk-explanation-table">
+            <caption>One-feature-at-a-time changes to the model's risk prediction</caption>
+            <thead>
+              <tr><th scope="col">Feature</th><th scope="col">Now</th><th scope="col">Reference</th><th scope="col">What-if risk</th><th scope="col">Change</th></tr>
+            </thead>
+            <tbody>${whatIfRows}</tbody>
+          </table>
+        </div>`
+      : `<p class="risk-explanation-note">A what-if comparison is unavailable because the training feature reference data could not be loaded. The score above is still the analyzer's model prediction.</p>`;
+
+    container.innerHTML = `
+      <div class="forward-pass-heading">
+        <strong>Forward-pass visualization</strong>
+        ${selector}
+      </div>
+      <p class="forward-pass-note">
+        AST feature vector → display-only summaries → analyzer-predicted risk. Input scaling is relative to this analysis; the summaries are not model internals or learned weights.
+      </p>
+      <svg class="forward-pass-svg" viewBox="0 0 760 278" role="img" aria-labelledby="${renderId}-title ${renderId}-desc">
+        <title id="${renderId}-title">Eight AST features, six display-only summary nodes, and the risk prediction for ${escapeHtml(functionName(record))}</title>
+        <desc id="${renderId}-desc">The output risk is read from the analyzer's ml_trace. Input activations are scaled relative to the analyzed functions.</desc>
+        <text class="forward-pass-column-label" x="8" y="17">AST FEATURES</text>
+        <text class="forward-pass-column-label" x="350" y="17">DISPLAY SUMMARIES</text>
+        <text class="forward-pass-column-label" x="615" y="17">RISK OUTPUT</text>
+        ${edgeSvg}
+        ${inputNodes}
+        ${hiddenNodes}
+        <g class="forward-pass-output">
+          <circle cx="${outputX}" cy="145" r="25" style="fill-opacity:${riskOpacity}"></circle>
+          <text x="${outputX}" y="141">RISK</text>
+          <text class="forward-pass-risk-value" x="${outputX}" y="157">${risk === null ? "N/A" : `${risk}%`}</text>
+        </g>
+      </svg>
+      <div class="forward-pass-detail" aria-live="polite">
+        <strong>${escapeHtml(features[0].name)}</strong> raw feature count: ${escapeHtml(features[0].raw)} · display-scaled activation: ${Math.round(normalized[0] * 100)}%
+      </div>
+      <details class="risk-explanation">
+        <summary>Why this score?</summary>
+        ${explanationContent}
+      </details>`;
+
+    const select = container.querySelector(".forward-pass-select");
+    if (select) {
+      select.addEventListener("change", () => renderRecord(Number(select.value)));
+    }
+    container.querySelectorAll(".forward-pass-input").forEach((node) => {
+      const showFeature = () => {
+        const index = Number(node.dataset.featureIndex);
+        const feature = features[index];
+        const detail = container.querySelector(".forward-pass-detail");
+        if (detail) {
+          detail.innerHTML = `<strong>${escapeHtml(feature.name)}</strong> raw feature count: ${escapeHtml(feature.raw)} · display-scaled activation: ${Math.round(normalized[index] * 100)}%`;
+        }
+      };
+      node.addEventListener("pointerenter", showFeature);
+      node.addEventListener("focus", showFeature);
+      node.addEventListener("click", showFeature);
+      node.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          showFeature();
+        }
+      });
+    });
+  };
+
+  renderRecord(initialIndex);
+}
+
+window.renderForwardPassVisualization = renderForwardPassVisualization;
 
 // --- Preloader ---
 
@@ -602,6 +799,11 @@ async function runAnalysis() {
 
     const data = await response.json();
     latestAnalysisData = data;
+    latestMlTrace = Array.isArray(data.trace) ? data.trace.filter((item) => item?.pipe === "ml") : [];
+    const forwardPassHost = document.getElementById("nn-perf-visualizer");
+    if (forwardPassHost && !forwardPassHost.hidden) {
+      renderForwardPassVisualization(forwardPassHost, latestMlTrace);
+    }
     renderCodeSummary(data.code_summary);
 
     allFindings = [
@@ -927,6 +1129,17 @@ async function loadModelPerformance() {
 }
 
 document.addEventListener("DOMContentLoaded", loadModelPerformance);
+const forwardPassToggle = document.getElementById("toggle-forward-pass-btn");
+const forwardPassHost = document.getElementById("nn-perf-visualizer");
+if (forwardPassToggle && forwardPassHost) {
+  forwardPassToggle.addEventListener("click", () => {
+    const expanded = forwardPassToggle.getAttribute("aria-expanded") === "true";
+    forwardPassToggle.setAttribute("aria-expanded", String(!expanded));
+    forwardPassHost.hidden = expanded;
+    forwardPassToggle.textContent = expanded ? "Show forward pass" : "Hide forward pass";
+    if (!expanded) renderForwardPassVisualization(forwardPassHost, latestMlTrace);
+  });
+}
 function initMlVizModal() {
   const openBtn = document.getElementById("open-ml-viz-btn");
   const modal = document.getElementById("ml-viz-modal");
