@@ -2,8 +2,9 @@ import ast
 from flask import Flask, jsonify, render_template, request
 
 from analyzer import analyze_code, build_code_tree, compute_function_metrics
-from charts import build_metric_charts
+from charts import build_metric_charts, build_performance_charts
 from features import max_nesting_depth
+from ml_model import get_model_metrics
 from search_planner import plan_refactoring_astar
 
 app = Flask(__name__)
@@ -52,7 +53,6 @@ def api_analyze():
     search_result = plan_refactoring_astar(planner_issues)
     charts = build_metric_charts(fn_names, risks, costs)
 
-   
     full_trace = (
         analysis.get("trace", [])
         + metrics.get("ml_trace", [])
@@ -94,6 +94,16 @@ def api_analyze():
         "search": search_result,
         "charts": charts,
         "trace": full_trace,
+    })
+
+
+@app.route("/api/model-performance", methods=["GET"])
+def api_model_performance():
+    metrics_payload = get_model_metrics()
+    perf_charts = build_performance_charts(metrics_payload)
+    return jsonify({
+        **metrics_payload,
+        "charts": perf_charts,
     })
 
 

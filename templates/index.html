@@ -75,7 +75,6 @@
       <div class="editor-tabs">
         <div class="editor-view-tabs" role="tablist">
           <button type="button" class="view-tab active" data-view="original">untitled.py</button>
-          
         </div>
 
         <div class="editor-actions">
@@ -175,6 +174,7 @@
         <div class="card-header">
           <span>CODE STRUCTURE &amp; VISUALIZATIONS</span>
         </div>
+
         <div class="chart-box tree-chart-box">
           <div class="chart-title">Code Structure &amp; Issue Tree (Hover code / Click highlight)</div>
           <div class="tree-canvas-wrap">
@@ -192,15 +192,40 @@
             <pre id="tooltip-code-snippet" class="tooltip-code-snippet"><code></code></pre>
           </div>
         </div>
+
         <div class="chart-box">
           <div class="chart-title">Analysis Overview</div>
           <img id="risk-chart" alt="Analysis Overview Chart" style="display: none;" />
           <div id="risk-placeholder" class="chart-placeholder">Analysis plot renders here after analysis.</div>
         </div>
+
         <div class="chart-box">
-          <div class="chart-title"> Refactor Cost </div>
+          <div class="chart-title">Refactor Cost</div>
           <img id="cost-chart" alt="Code Counts and Nesting" style="display: none;" />
           <div id="cost-placeholder" class="chart-placeholder">Counting plot renders here after analysis.</div>
+        </div>
+      </div>
+
+      <div class="inspector-card charts-card" id="model-perf-section">
+        <div class="card-header">
+          <span>ML MODEL PERFORMANCE &amp; CONFUSION MATRIX</span>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <span id="best-model-label" class="console-meta">Loading metrics...</span>
+            <button id="open-ml-viz-btn" type="button" class="ml-viz-trigger-btn">
+              ▶ Visualize Selection
+            </button>
+          </div>
+        </div>
+        <div id="perf-table-wrap" style="overflow-x: auto; padding: 8px 12px;"></div>
+        <div class="chart-box">
+          <div class="chart-title">Confusion Matrix</div>
+          <img id="cm-chart-img" alt="Confusion Matrix Heatmap" style="display: none; width: 100%; border-radius: 6px;" />
+          <div id="cm-placeholder" class="chart-placeholder">Loading confusion matrix...</div>
+        </div>
+        <div class="chart-box">
+          <div class="chart-title">Model Comparison (F1-Score %)</div>
+          <img id="cmp-chart-img" alt="Model Comparison Chart" style="display: none; width: 100%; border-radius: 6px;" />
+          <div id="cmp-placeholder" class="chart-placeholder">Loading model comparison...</div>
         </div>
       </div>
     </section>
@@ -377,7 +402,6 @@
   </div>
   <!-- End Preloader -->
 
-
   <!-- Empty Input Modal -->
   <div
     id="empty-input-modal"
@@ -420,7 +444,7 @@
         <div class="pipeline-connector"></div>
         <div class="pipeline-node" data-pipe="rules">2. Issue &amp; Fix Scan</div>
         <div class="pipeline-connector"></div>
-        <div class="pipeline-node" data-pipe="ml">3. NumPy Logistic Reg.</div>
+        <div class="pipeline-node" data-pipe="ml">3. ML Model Evaluation</div>
         <div class="pipeline-connector"></div>
         <div class="pipeline-node" data-pipe="astar">4. A* Search Plan</div>
       </div>
@@ -432,7 +456,6 @@
 
       <!-- Split Visual Body -->
       <div class="algo-modal-body">
-        
         <!-- Left: Animated Code Spotlight + Live Data Structure Visual -->
         <div class="modal-code-pane">
           <div class="modal-pane-label">
@@ -441,7 +464,7 @@
           </div>
           <div id="modal-code-lines" class="modal-code-lines"></div>
 
-          <!-- Interactive Data Structure Simulator (Fills lower space) -->
+          <!-- Interactive Data Structure Simulator -->
           <div class="modal-ds-panel">
             <div class="modal-ds-header">
               <span id="modal-ds-title">DATA STRUCTURE: ABSTRACT SYNTAX TREE</span>
@@ -477,6 +500,51 @@
       </div>
     </div>
   </div>
+
+  <!-- ML Model Selection Visualizer Modal -->
+  <div id="ml-viz-modal" class="ml-viz-backdrop" hidden>
+    <div class="ml-viz-window" role="dialog" aria-modal="true" aria-label="ML Model Selection Visualizer">
+      <div class="ml-viz-header">
+        <div class="ml-viz-title-wrap">
+          <span class="algo-live-dot"></span>
+          <strong>ML Model Selection Visualizer</strong>
+          <span id="ml-viz-badge" class="ml-viz-badge">Step 1 of 6</span>
+        </div>
+        <button id="ml-viz-close" type="button" class="modal-close-btn" aria-label="Close modal">&times;</button>
+      </div>
+
+      <div class="ml-viz-progress-track">
+        <div id="ml-viz-progress" class="ml-viz-progress-fill"></div>
+      </div>
+
+      <div class="ml-viz-body">
+        <div id="ml-viz-stage" class="ml-viz-stage"></div>
+
+        <div class="ml-viz-side">
+          <div class="ml-viz-info-card">
+            <div id="ml-viz-tag" class="ml-viz-tag">STEP 1 • DATA SPLIT</div>
+            <h4 id="ml-viz-title"></h4>
+            <p id="ml-viz-desc"></p>
+          </div>
+
+          <div class="ml-viz-state-card">
+            <div class="ml-viz-state-label">LIVE STATE</div>
+            <div id="ml-viz-state"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="ml-viz-footer">
+        <button id="ml-viz-restart" type="button" class="btn-secondary">Restart</button>
+        <div class="ml-viz-controls">
+          <button id="ml-viz-prev" type="button" class="btn-secondary">&larr; Previous</button>
+          <button id="ml-viz-toggle" type="button" class="btn-primary">Pause</button>
+          <button id="ml-viz-next" type="button" class="btn-secondary">Next &rarr;</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script>
     (() => {
       const curtain = document.getElementById("intro-curtain");
@@ -586,8 +654,6 @@
   </script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
   <script src="{{ url_for('static', filename='app.js') }}"></script>
-
-  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
   <script src="{{ url_for('static', filename='stepper.js') }}"></script>
 </body>
 </html>

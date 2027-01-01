@@ -867,3 +867,300 @@ if (codeEditor) {
   syncLineNumbers();
   syncScrollAll();
 }
+async function loadModelPerformance() {
+  try {
+    const res = await fetch("/api/model-performance");
+    if (!res.ok) return;
+    const data = await res.json();
+
+    const label = document.getElementById("best-model-label");
+    if (label) {
+      label.textContent = `Best: ${data.best_model} (${data.train_size}/${data.test_size} split)`;
+    }
+
+    const wrap = document.getElementById("perf-table-wrap");
+    if (wrap && Array.isArray(data.models)) {
+      const rows = data.models.map((m) => `
+        <tr style="${m.name === data.best_model ? "background: rgba(236, 226, 147, 0.16);" : ""}">
+          <td style="padding: 6px 8px; border-bottom: 1px solid #e5e7eb;">${m.name}</td>
+          <td style="padding: 6px 8px; border-bottom: 1px solid #e5e7eb;">${m.accuracy}%</td>
+          <td style="padding: 6px 8px; border-bottom: 1px solid #e5e7eb;">${m.precision}%</td>
+          <td style="padding: 6px 8px; border-bottom: 1px solid #e5e7eb;">${m.recall}%</td>
+          <td style="padding: 6px 8px; border-bottom: 1px solid #e5e7eb;"><strong>${m.f1_score}%</strong></td>
+        </tr>
+      `).join("");
+
+      wrap.innerHTML = `
+       <table style="width: 100%; border-collapse: collapse; font-size: 0.78rem; text-align: left; color: #1f2937;">
+  <thead>
+    <tr style="color: #4b5563;">
+      <th style="padding: 6px 8px; border-bottom: 1px solid #d1d5db;">Model</th>
+      <th style="padding: 6px 8px; border-bottom: 1px solid #d1d5db;">Acc</th>
+      <th style="padding: 6px 8px; border-bottom: 1px solid #d1d5db;">Prec</th>
+      <th style="padding: 6px 8px; border-bottom: 1px solid #d1d5db;">Rec</th>
+      <th style="padding: 6px 8px; border-bottom: 1px solid #d1d5db;">F1</th>
+    </tr>
+  </thead>
+  <tbody>${rows}</tbody>
+</table>
+      `;
+    }
+
+    const cmImg = document.getElementById("cm-chart-img");
+    const cmPh = document.getElementById("cm-placeholder");
+    if (cmImg && data.charts?.confusion_matrix_chart) {
+      cmImg.src = data.charts.confusion_matrix_chart;
+      cmImg.style.display = "block";
+      if (cmPh) cmPh.style.display = "none";
+    }
+
+    const cmpImg = document.getElementById("cmp-chart-img");
+    const cmpPh = document.getElementById("cmp-placeholder");
+    if (cmpImg && data.charts?.model_comparison_chart) {
+      cmpImg.src = data.charts.model_comparison_chart;
+      cmpImg.style.display = "block";
+      if (cmpPh) cmpPh.style.display = "none";
+    }
+  } catch (err) {
+    console.error("Failed to load model performance:", err);
+  }
+}
+
+document.addEventListener("DOMContentLoaded", loadModelPerformance);
+function initMlVizModal() {
+  const openBtn = document.getElementById("open-ml-viz-btn");
+  const modal = document.getElementById("ml-viz-modal");
+  if (!openBtn || !modal) {
+    console.warn("ML Viz Modal missing:", { openBtn, modal });
+    return;
+  }
+
+  const closeBtn = document.getElementById("ml-viz-close");
+  const restartBtn = document.getElementById("ml-viz-restart");
+  const prevBtn = document.getElementById("ml-viz-prev");
+  const nextBtn = document.getElementById("ml-viz-next");
+  const toggleBtn = document.getElementById("ml-viz-toggle");
+
+  const badge = document.getElementById("ml-viz-badge");
+  const progress = document.getElementById("ml-viz-progress");
+  const stage = document.getElementById("ml-viz-stage");
+  const tag = document.getElementById("ml-viz-tag");
+  const title = document.getElementById("ml-viz-title");
+  const desc = document.getElementById("ml-viz-desc");
+  const state = document.getElementById("ml-viz-state");
+
+  let steps = [];
+  let idx = 0;
+  let timer = null;
+  let playing = false;
+
+  function buildSteps(data) {
+    const models = Array.isArray(data?.models) ? data.models : [];
+    const bestName = data?.best_model || models[0]?.name || "Random Forest";
+    const best = models.find((m) => m.name === bestName) || models[0] || {};
+    const trainSize = data?.train_size ?? 64;
+    const testSize = data?.test_size ?? 16;
+    const total = trainSize + testSize;
+
+    const safeBestName = escapeHtml(bestName);
+    const safeAcc = escapeHtml(best.accuracy ?? "N/A");
+    const safeF1 = escapeHtml(best.f1_score ?? "N/A");
+    const tn = Number(best.tn ?? 0);
+    const fp = Number(best.fp ?? 0);
+    const fn = Number(best.fn ?? 0);
+    const tp = Number(best.tp ?? 0);
+
+    return [
+      {
+        tag: "STEP 1 • DATA SPLIT",
+        title: "Splitting Clean & Buggy Code",
+        desc: `Your ${total} labeled functions are split 80/20: ${trainSize} for training and ${testSize} held back as an unseen test set.`,
+        state: `train_test_split(test_size=0.2)\nTrain: ${trainSize} | Test: ${testSize}`,
+        html: `
+          <div style="font-size:0.8rem; font-weight:700; margin-bottom:10px; color:#5C4033;">80 / 20 Stratified Split</div>
+          <div style="display:flex; height:38px; border-radius:8px; overflow:hidden; border:1px solid #1A1D46;">
+            <div style="width:80%; background:#1A1D46; color:#F4F0EB; display:flex; align-items:center; justify-content:center; font-size:0.8rem; font-weight:700;">80% Training (${trainSize})</div>
+            <div style="width:20%; background:#B08968; color:#1A1D46; display:flex; align-items:center; justify-content:center; font-size:0.75rem; font-weight:700;">20% (${testSize})</div>
+          </div>
+          <p style="font-size:0.76rem; color:#5C4033; margin-top:12px;">Stratified split keeps the exact same ratio of Clean and Buggy functions in both sets so the test is fair.</p>`,
+      },
+      {
+        tag: "STEP 2 • TRAINING",
+        title: `Training ${models.length || 4} Candidate Models`,
+        desc: `All candidate models learn bug patterns from the same ${trainSize} training functions, each using a different strategy.`,
+        state: `models.fit(X_train, y_train)\nCandidates: ${models.length}`,
+        html: `
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+            ${models.map((m) => `
+              <div style="border:1px solid #BFA8A2; background:#F4F0EB; border-radius:8px; padding:10px;">
+                <div style="font-weight:700; font-size:0.82rem;">${escapeHtml(m.name)}</div>
+                <div style="font-size:0.72rem; color:#5C4033; margin-top:4px;">Trained on ${trainSize} rows ✓</div>
+              </div>`).join("")}
+          </div>`,
+      },
+      {
+        tag: "STEP 3 • EVALUATION RACE",
+        title: "Comparing F1-Score on Unseen Code",
+        desc: `Every model predicts on the ${testSize} hidden test functions. F1-Score balances Precision (no false alarms) and Recall (catching real bugs).`,
+        state: `Scoring on ${testSize} test rows\nMetric: F1-Score (%)`,
+        html: `
+          <div style="display:flex; flex-direction:column; gap:10px;">
+            ${models.map((m) => {
+              const score = Math.max(0, Math.min(100, Number(m.f1_score ?? 0)));
+              const isBest = m.name === bestName;
+              return `
+                <div>
+                  <div style="display:flex; justify-content:space-between; font-size:0.76rem; margin-bottom:3px;">
+                    <strong>${escapeHtml(m.name)}</strong><span>${escapeHtml(m.f1_score ?? "N/A")}% F1</span>
+                  </div>
+                  <div style="height:18px; background:#E9E2D8; border-radius:6px; overflow:hidden; border:1px solid #BFA8A2;">
+                    <div style="width:${score}%; height:100%; background:${isBest ? "#1A1D46" : "#B08968"}; transition:width 0.5s ease;"></div>
+                  </div>
+                </div>`;
+            }).join("")}
+          </div>`,
+      },
+      {
+        tag: "STEP 4 • CONFUSION MATRIX",
+        title: `Checking ${safeBestName}'s Mistakes`,
+        desc: `Out of ${testSize} test functions, ${safeBestName} got ${tn + tp} right with ${fp} false alarms and ${fn} missed bugs.`,
+        state: `TN=${tn} | FP=${fp}\nFN=${fn} | TP=${tp}`,
+        html: `
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; text-align:center;">
+            <div style="background:#1A1D46; color:#F4F0EB; padding:16px; border-radius:8px;"><strong>${tn}</strong><div style="font-size:0.7rem;">True Clean (Correct)</div></div>
+            <div style="background:#F4F0EB; color:#1A1D46; padding:16px; border-radius:8px; border:1px solid #BFA8A2;"><strong>${fp}</strong><div style="font-size:0.7rem;">False Alarm</div></div>
+            <div style="background:#F4F0EB; color:#1A1D46; padding:16px; border-radius:8px; border:1px solid #BFA8A2;"><strong>${fn}</strong><div style="font-size:0.7rem;">Missed Bug</div></div>
+            <div style="background:#B08968; color:#1A1D46; padding:16px; border-radius:8px;"><strong>${tp}</strong><div style="font-size:0.7rem;">True Bug (Caught)</div></div>
+          </div>`,
+      },
+      {
+        tag: "STEP 5 • SELECTION BASIS",
+        title: `Why ${safeBestName} Was Chosen`,
+        desc: "Highest F1-Score wins. If two models tie, Random Forest fits code analysis best: natural 0–100% tree-voting risk, no scaling needed, and rule-based logic.",
+        state: `Winner: ${bestName}\nAcc: ${safeAcc}% | F1: ${safeF1}%`,
+        html: `
+          <ul style="margin:0; padding-left:18px; font-size:0.8rem; line-height:1.7; color:#1A1D46;">
+            <li><strong>Top F1-Score:</strong> ${safeF1}%</li>
+            <li><strong>Real Risk %:</strong> Votes across decision trees</li>
+            <li><strong>No Scaling Needed:</strong> Handles mixed code metrics natively</li>
+            <li><strong>IF-THEN Logic:</strong> Matches real bug patterns</li>
+          </ul>`,
+      },
+      {
+        tag: "STEP 6 • DEPLOYED",
+        title: "Saved & Ready for Live Scans",
+        desc: `The winning ${safeBestName} model is retrained on all ${total} rows, saved to best_model.pkl, and used every time you click Run Analysis.`,
+        state: `joblib.dump(best_model.pkl)\nStatus: ACTIVE`,
+        html: `
+          <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:170px; text-align:center;">
+            <div style="background:#1A1D46; color:#F4F0EB; padding:14px 22px; border-radius:10px; font-weight:700; font-size:0.95rem;">best_model.pkl → ${safeBestName}</div>
+            <div style="margin-top:10px; font-size:0.78rem; color:#5C4033;">Now powering live ML Bug Risk Scores in your analyzer.</div>
+          </div>`,
+      },
+    ];
+  }
+
+  function render() {
+    if (!steps.length) return;
+    const s = steps[idx];
+    if (badge) badge.textContent = `Step ${idx + 1} of ${steps.length}`;
+    if (progress) progress.style.width = `${((idx + 1) / steps.length) * 100}%`;
+    if (tag) tag.textContent = s.tag;
+    if (title) title.textContent = s.title;
+    if (desc) desc.textContent = s.desc;
+    if (state) state.innerText = s.state;
+    if (stage) stage.innerHTML = s.html;
+  }
+
+  function stopAuto() {
+    if (timer) clearInterval(timer);
+    timer = null;
+    playing = false;
+    if (toggleBtn) toggleBtn.textContent = "Play";
+  }
+
+  function startAuto() {
+    stopAuto();
+    if (!steps.length) return;
+    playing = true;
+    if (toggleBtn) toggleBtn.textContent = "Pause";
+    timer = setInterval(() => {
+      if (idx < steps.length - 1) {
+        idx += 1;
+        render();
+      } else {
+        stopAuto();
+      }
+    }, 3200);
+  }
+
+  function closeModal() {
+    stopAuto();
+    modal.hidden = true;
+  }
+
+  openBtn.addEventListener("click", async () => {
+    modal.hidden = false;
+    if (stage) {
+      stage.innerHTML = `<div style="font-size:0.82rem; color:#5C4033;">Loading model metrics...</div>`;
+    }
+    try {
+      const res = await fetch("/api/model-performance");
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      steps = buildSteps(data);
+      idx = 0;
+      render();
+      startAuto();
+    } catch (err) {
+      console.error("Failed to load model performance:", err);
+      stopAuto();
+      if (stage) {
+        stage.innerHTML = `<div style="color:#B8323A; font-size:0.85rem;">Error loading metrics: ${escapeHtml(err.message)}</div>`;
+      }
+    }
+  });
+
+  if (closeBtn) closeBtn.addEventListener("click", closeModal);
+  modal.addEventListener("click", (e) => {
+    if (e.target === modal) closeModal();
+  });
+
+  if (restartBtn) {
+    restartBtn.addEventListener("click", () => {
+      idx = 0;
+      render();
+      startAuto();
+    });
+  }
+
+  if (prevBtn) {
+    prevBtn.addEventListener("click", () => {
+      stopAuto();
+      idx = Math.max(0, idx - 1);
+      render();
+    });
+  }
+
+  if (nextBtn) {
+    nextBtn.addEventListener("click", () => {
+      stopAuto();
+      idx = Math.min(steps.length - 1, idx + 1);
+      render();
+    });
+  }
+
+  if (toggleBtn) {
+    toggleBtn.addEventListener("click", () => (playing ? stopAuto() : startAuto()));
+  }
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !modal.hidden) closeModal();
+  });
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", initMlVizModal);
+} else {
+  initMlVizModal();
+}
